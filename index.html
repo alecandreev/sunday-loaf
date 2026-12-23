@@ -68,10 +68,12 @@ a{color:var(--blue)}svg{display:block;max-width:100%}
 html{overflow-anchor:none;-webkit-text-size-adjust:100%}button,summary,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}button,summary{-webkit-user-select:none;user-select:none}
 button{transition:background-color .15s,color .15s,border-color .15s,opacity .15s}button:active:not(:disabled){opacity:.65}.step b{min-width:74px;font-variant-numeric:tabular-nums}
 .alt{display:grid}.alt>*{grid-area:1/1}.alt>[aria-hidden]{visibility:hidden}
+.jar{cursor:grab;touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}.playing #app .jar{opacity:0}.grab,.grab *{cursor:grabbing!important;-webkit-user-select:none;user-select:none}
+body{position:relative}#play{position:absolute;inset:0;min-height:100svh;overflow:hidden;pointer-events:none;z-index:7}#play>*{position:absolute}#play .jar{pointer-events:auto;transform-origin:50% 75%;max-width:none;will-change:transform;overflow:visible}#play canvas{left:0}
 @media(prefers-reduced-motion:reduce){button,.toast{transition:none}}
 </style></head><body>
 <div id="note"></div><main id="app"><div class="hero"><div class="in"><h1>Sunday loaf</h1><p class="wide">Loading your starter…</p></div></div></main>
 <nav aria-label="Main"><div><button id="tab-starter">Starter</button><button id="tab-recipe">Recipe</button></div></nav>
 <dialog id="dlg" aria-labelledby="dlgt"></dialog><div id="toast" role="status"></div>
-<script src="engine.js"></script><script src="recipe.js"></script><script src="app.js"></script>
+<script src="engine.js"></script><script src="recipe.js"></script><script src="play.js"></script><script src="app.js"></script>
 </body></html>

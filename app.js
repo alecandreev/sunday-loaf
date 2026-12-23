@@ -74,7 +74,7 @@ function jar(a, fridge, label) {
   const edge = `M${L} ${top}C${L + 90} ${top + 15 - dome} ${L + 150} ${top + 21 - dome} 280 ${top + 19 - dome}S${Rr - 70} ${top + 12 - dome} ${Rr} ${top}`;
   const body = `${edge}V985C${Rr - 4} 1040 ${Rr - 50} 1068 430 1076C330 1086 220 1084 140 1074C80 1066 ${L + 6} 1040 ${L} 985Z`;
   const smear = a.f > 1.15 && !a.low && top > 540 ? `<path class="smear" d="M${L} 482C130 500 210 470 300 492S460 474 ${Rr} 486V${top + 20}H${L}Z"/>` : '';
-  return `<svg class="jar${fridge ? ' cold' : ''}" viewBox="0 0 560 1122" role="img" aria-label="Starter jar: ${esc(a.text)}"><defs><clipPath id="fill"><path d="${body}"/></clipPath></defs>
+  return `<svg class="jar${fridge ? ' cold' : ''}" data-y="${top}" data-d="${dome}" viewBox="0 0 560 1122" role="img" aria-label="Starter jar: ${esc(a.text)}"><defs><clipPath id="fill"><path d="${body}"/></clipPath></defs>
   <image href="jar.webp" width="560" height="1122"/>${smear}
   <ellipse class="top" cx="280" cy="${top}" rx="243" ry="${20 + dome * .3}"/><g clip-path="url(#fill)"><image href="dough.webp" x="30" y="365" width="500" height="720" preserveAspectRatio="none"/><image class="lines" href="jar.webp" width="560" height="1122"/></g><path class="edge" d="${edge}"/>
   <path class="shine" d="M74 ${Math.max(top + 70, 560)}C66 ${Math.max(top + 130, 640)} 66 800 78 930C88 860 90 700 90 ${Math.max(top + 90, 580)}Z"/>
@@ -293,7 +293,7 @@ function render() {
   patch($('note'), note ? `<div class="in" style="padding-block:12px"><p class="warn">${esc(note)}</p></div>` : '');
   if (ready || EV.length) patch($('app'), tab === 'starter' ? starter() : recipe());
   for (const t of ['starter', 'recipe']) tab === t ? $('tab-' + t).setAttribute('aria-current', 'page') : $('tab-' + t).removeAttribute('aria-current');
-  keep();
+  keep(); window.jarPlay?.arm();
   if (f?.isConnected && f.id === (id || '') && f.dataset?.a === act) return;
   if (id && $(id)) $(id).focus({ preventScroll: true }); else if (act) document.querySelector(`#app [data-a="${CSS.escape(act)}"]`)?.focus({ preventScroll: true });
 }
