@@ -138,7 +138,7 @@ function setup() {
     + row('When did you last feed it?', 'Leave it empty if you don’t remember', `<input id="su-fed" type="datetime-local" max="${dt(now())}" value="${esc(su.fed)}" aria-label="Last fed">`))}
   ${part('Your routine', row('When do you like to feed it?', '', step('feed', clock(su.feed)))
     + row('Which days do you bake?', su.days.length === 7 && su.stay === 'fridge' ? 'Baking every day only works from the counter, so the plan will keep it there.' : '', dayPick('suday', su.days))
-    + row('When do you mix the dough?', MIXSUB[su.mix], pick('mix', MIX, su.mix)) + row('What time?', '', su.mix === 'evening' ? step('mixEve', clock(su.mixEve)) : step('morning', clock(su.morning)))
+    + row('When do you mix the dough?', `<span class="alt">${MIX.map(([k]) => `<span${k === su.mix ? '' : ' aria-hidden="true"'}>${MIXSUB[k]}</span>`).join('')}</span>`, pick('mix', MIX, su.mix)) + row('What time?', '', su.mix === 'evening' ? step('mixEve', clock(su.mixEve)) : step('morning', clock(su.morning)))
     + row('How many loaves at a time?', '', pick('loaves', [[1, '1'], [2, '2']], su.loaves))
     + row('How warm is your kitchen?', '', step('temp', deg(su.temp))), 'tint')}
   <section class="part"><div class="in">${suErr ? `<p class="warn" role="alert">${suErr}</p>` : ''}<button class="go" data-a="sudone">Make my plan</button></div></section>`;
@@ -255,13 +255,46 @@ function chilled(D, s) {
 }
 const left = t => { const d = Math.max(0, Math.ceil((t - now()) / 1000)); return d ? (d >= 3600 ? Math.floor(d / 3600) + ':' + String(Math.floor(d % 3600 / 60)).padStart(2, '0') : Math.floor(d / 60)) + ':' + String(d % 60).padStart(2, '0') : 'Time’s up'; };
 
+// Change only what is different, so nothing blinks and buttons stay the same buttons
+const keyOf = n => n.nodeName + (n.id || n.dataset?.k || '');
+function sync(a, b) {
+  if (a.isEqualNode(b)) { if (a.nodeName === 'INPUT') setVal(a, b); else if (a.firstElementChild) a.querySelectorAll('input').forEach((x, i) => setVal(x, b.querySelectorAll('input')[i])); return; }
+  if (a.nodeType !== 1) { a.nodeValue = b.nodeValue; return; }
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  if (a.nodeName === 'INPUT') setVal(a, b); else kids(a, b);
+}
+const setVal = (a, b) => { const v = b.getAttribute('value') || ''; if (a.value !== v && a !== document.activeElement) a.value = v; };
+function kids(a, b) {
+  const want = [...b.childNodes];
+  want.forEach((w, i) => {
+    const h = a.childNodes[i];
+    if (!h) a.append(w);
+    else if (keyOf(h) === keyOf(w)) sync(h, w);
+    else { const m = (w.id || w.dataset?.k) && [...a.childNodes].slice(i + 1).find(x => keyOf(x) === keyOf(w)); a.insertBefore(m || w, h); if (m) sync(m, w); }
+  });
+  while (a.childNodes.length > want.length) a.lastChild.remove();
+}
+function patch(el, html) { const x = document.createElement('template'); x.innerHTML = html; kids(el, x.content); }
+// Whatever is under the finger stays there, even when something above it grows or shrinks
+let tap = null;
+function hold() {
+  const el = tap?.isConnected && $('app').contains(tap) ? tap : [...$('app').querySelectorAll('section,.set,li,button')].find(x => x.getBoundingClientRect().top >= 0);
+  if (!el || scrollY < 1) return () => {};
+  const y = el.getBoundingClientRect().top, a = el.dataset.a;
+  return () => { const e = el.isConnected && el.dataset.a === a ? el : a && document.querySelector(`#app [data-a="${CSS.escape(a)}"]`), d = e ? e.getBoundingClientRect().top - y : 0; if (Math.abs(d) >= 1) scrollBy({ top: d, behavior: 'instant' }); };
+}
+
 function render() {
   if (!ready && !EV.length && !note) return;
   const f = document.activeElement; if (f?.id === 'bake' || f?.id?.startsWith('su-')) return;
   const id = f?.id, act = f?.dataset?.a;
-  $('note').innerHTML = note ? `<div class="in" style="padding-block:12px"><p class="warn">${esc(note)}</p></div>` : '';
-  if (ready || EV.length) $('app').innerHTML = tab === 'starter' ? starter() : recipe();
+  const keep = hold();
+  patch($('note'), note ? `<div class="in" style="padding-block:12px"><p class="warn">${esc(note)}</p></div>` : '');
+  if (ready || EV.length) patch($('app'), tab === 'starter' ? starter() : recipe());
   for (const t of ['starter', 'recipe']) tab === t ? $('tab-' + t).setAttribute('aria-current', 'page') : $('tab-' + t).removeAttribute('aria-current');
+  keep();
+  if (f?.isConnected && f.id === (id || '') && f.dataset?.a === act) return;
   if (id && $(id)) $(id).focus({ preventScroll: true }); else if (act) document.querySelector(`#app [data-a="${CSS.escape(act)}"]`)?.focus({ preventScroll: true });
 }
 const go = t => { tab = t; if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t); render(); scrollTo(0, 0); };
@@ -274,13 +307,17 @@ function open(kind, ev, vals) {
   const num = (n, l, d) => `<label>${l}<input id="f-${n}" name="${n}" type="number" inputmode="numeric" min="0" max="2000" step="1" value="${val(n, d)}"></label>`;
   draft = { kind, id: ev?.id };
   const ask = kind === 'quit', tmp = kind === 'dough';
-  $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt">${ask ? 'Stop this bake?' : tmp ? 'How warm is the dough inside?' : ev ? 'Edit' : k === 'feed' ? 'What did you feed it?' : 'How much did you use?'}</h2>
-  ${ask ? '<p>Your ticks and timers for this bake are cleared. The starter log stays.</p>' : k === 'feed' ? `<div class="three">${num('kept', 'Kept (g)', sug.kept)}${num('flour', 'Flour (g)', sug.flour)}${num('water', 'Water (g)', sug.water)}</div>` : tmp ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="5" max="40" step="any" value="${val('T', BK.temps?.length ? BK.temps[BK.temps.length - 1].T : '')}"></label>` : k === 'used' || k === 'start' ? num('g', 'Starter (g)', ev ? ev.g : p.need) : `<p>${EVT(ev)}</p>`}
-  ${ask ? '' : `<label>When<input id="f-t" name="t" type="datetime-local" max="${dt(now() + 60e3)}" value="${val('t', ev ? dt(ev.t) : '')}"><span class="soft small">${ev ? '' : 'Leave it empty for right now.'}</span></label>`}<p id="err" class="small" style="color:var(--red)" role="alert"></p>
-  <div class="row"><button class="go" type="submit" value="ok">${ask ? 'Stop the bake' : 'Save'}</button><button type="button" data-a="close">Cancel</button>${ev ? '<button type="button" data-a="del">Delete</button>' : ''}${tmp && BK.temps?.length ? '<button type="button" data-a="undough">Remove last reading</button>' : ''}</div></form>`;
+  const title = ask ? 'Stop this bake?' : tmp ? 'How warm is the dough inside?' : ev ? { feed: 'Fed the starter', used: 'Used some starter', start: 'Where you started', in: 'Into the fridge', out: 'Out of the fridge' }[k] : k === 'feed' ? 'What did you feed it?' : 'How much did you use?';
+  // The heading takes the focus, so no keyboard or calendar opens until a field is tapped
+  $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>${title}</h2>
+  ${ask ? '<p>Your ticks and timers for this bake are cleared. The starter log stays.</p>' : k === 'feed' ? `<div class="three">${num('kept', 'Kept (g)', sug.kept)}${num('flour', 'Flour (g)', sug.flour)}${num('water', 'Water (g)', sug.water)}</div>` : tmp ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="5" max="40" step="any" value="${val('T', BK.temps?.length ? BK.temps[BK.temps.length - 1].T : '')}"></label>` : k === 'used' || k === 'start' ? num('g', 'Starter (g)', ev ? ev.g : p.need) : ''}
+  ${ask ? '' : `<label>${k === 'start' ? 'Last fed' : 'When'}<input id="f-t" name="t" type="datetime-local" max="${dt(now() + 60e3)}" value="${val('t', ev ? dt(ev.t) : '')}">${ev ? '' : '<span class="soft small">Leave it empty for right now.</span>'}</label>`}<p id="err" class="small" style="color:var(--red)" role="alert"></p>
+  <div class="btns"><button class="go" type="submit" value="ok">${ask ? 'Stop the bake' : 'Save'}</button>${ev ? '<button type="button" class="bad" data-a="del">Delete</button>' : ''}${tmp && BK.temps?.length ? '<button type="button" class="bad" data-a="undough">Remove last</button>' : ''}<button type="button" data-a="close">Cancel</button></div></form>`;
   if (!$('dlg').open) $('dlg').showModal();
+  $('dlgt').focus({ preventScroll: true });
 }
 const closeDlg = () => { draft = null; $('dlg').close(); };
+document.addEventListener('touchstart', () => {}, { passive: true }); // lets iPhone show buttons as pressed
 $('dlg').addEventListener('cancel', () => draft = null);
 $('dlg').addEventListener('submit', e => {
   e.preventDefault(); if (!draft) return;
@@ -303,6 +340,7 @@ document.addEventListener('input', e => { if (su && e.target.id?.startsWith('su-
 const LIM = { cold: [-15, 15, 15], temp: [14, 30, .5], starter: [20, 160, 5], bs: [20, 160, 5], morning: [5, 12, 1], mixEve: [17, 22, 1], feed: [5, 23, 1], evening: [17, 23, 1] };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const [a, k, v] = b.dataset.a.split(':');
+  tap = b; setTimeout(() => tap = null);
   if (a === 'close') return closeDlg(); if (!ready) return;
   const L = BK && Recipe.steps(BK, BK.a, E);
   if (a === 'undo') { undo?.(); $('toast').innerHTML = ''; }
