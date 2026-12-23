@@ -50,9 +50,15 @@
   const RISE = [[18, 100], [19, 95], [20, 85], [21, 75], [22, 65], [23, 55], [24, 50], [25, 40], [26, 30], [27, 30]];
   const HOURS = [[10, 45], [14, 28], [16, 21.5], [18, 16.5], [19, 16], [20, 14], [21, 12], [22, 10], [23, 8], [24, 7], [25, 6], [26, 5.5], [27, 5.5]];
   const rise = (T, adj = 0) => Math.max(25, Math.min(100, Math.round((lerp(RISE, T) + adj) / 5) * 5));
-  const rawHours = (T, pct) => lerp(HOURS, T) * lerp([[10, 1.4], [20, 1], [30, .8]], pct);
+  const rawHours = (T, pct) => lerp(HOURS, T) * lerp([[5, 1.9], [10, 1.4], [20, 1], [30, .8], [40, .65]], pct);
   const bulkHours = (T, pct) => Math.round(rawHours(T, pct) * 2) / 2;
-  const starterPct = K => K > 22 ? 10 : 20;
+  // Mixed in the evening the dough has the whole night, about 10 to 13 hours, on the counter
+  const starterPct = (K, eve) => eve ? (K > 24 ? 5 : K > 22 ? 10 : K > 20 ? 20 : K > 17.5 ? 30 : 40) : K > 22 ? 10 : 20;
+  const isEve = s => s.mix === 'evening', mixHour = s => isEve(s) ? s.mixEve ?? 21 : s.morning;
+  // The feed for an evening dough: in the morning, at least 9 hours before, earlier when it is slow. And the latest it still makes sense to mix it.
+  const eveFeed = (s, T) => Math.min(s.morning, mixHour(s) - Math.ceil(Math.max(9, .9 * kit(s).peak(1, T)))), eveLate = mix => Math.min(mix + 3 * H, at(mix, 23));
+  // An evening dough: risen by morning, an hour for shaping, then at least 8 hours in the fridge
+  const eveBake = (mixT, T, pct) => Math.min(at(mixT, 22, 1), Math.ceil((mixT + (bulkHours(T, pct) + 9) * H) / (.5 * H)) * .5 * H);
 
   const FLOUR = { low: 60, mid: 70, high: 75 };
   // Time in the fridge: the dough needs hours to cool, so the first three still count for something, and it needs up to an hour to warm up again.
@@ -82,7 +88,7 @@
     const need = bulkHours(b.dough, b.a.pct), read = (b.temps || []).length ? b.temps[b.temps.length - 1] : null, risen = !m0 ? null : read ? risenAt(b, m0) : m0 + (need + lag) * H;
     const cur = b.cold ? Math.max(0, now - b.cold.t) / H : 0, leftH = risen ? Math.max(0, risen + coldLag(cur) * H - now) / H : null;
     // Next fold: 2 hours after the dough was last handled, sooner when extra rounds already did some of the work
-    const last = Math.max(d.round || 0, ...x.map(k => d[k.id]), ...colds.map(c => c.end - (c.end - c.t > 1.5 * H ? 0 : H))), wait = [2, 1.5, 1][Math.min(x.length, 2)] * (read ? Math.max(.75, Math.min(2, Math.sqrt(lerp(HOURS, read.T) / 7))) : 1);
+    const last = Math.max(d.round || 0, ...x.map(k => d[k.id]), ...colds.map(c => c.end - (c.end - c.t > 1.5 * H ? 0 : H))), wait = (b.eve ? [.75, .5, .5] : [2, 1.5, 1])[Math.min(x.length, 2)] * (b.eve ? 1 : read ? Math.max(.75, Math.min(2, Math.sqrt(lerp(HOURS, read.T) / 7))) : 1);
     let foldAt = last ? last + wait * H : null, tight = false;
     if (foldAt && risen && foldAt > risen - .75 * H) { tight = true; foldAt = Math.max(last + .5 * H, risen - .75 * H); }
     const noFold = !!(risen && Math.max(now, foldAt || 0) > risen - .5 * H);
@@ -90,8 +96,8 @@
     const warmAt = read && read.T < 22 && risen > now ? risenAt(b, m0, now, 25) : null;
     return { read, warmAt: warmAt && risen - warmAt > H ? warmAt : null, m0, need, risen, leftH, folds: x.length, foldAt, tight, noFold, coldH: C, shaped, from, to, bakeFrom: shaped && shaped + from * H, bakeTo: shaped && shaped + to * H, late: !!(risen && now > risen + 1.5 * H) };
   }
-  function amounts({ loaves, kitchenT, flour, starter, type }) {
-    const F = 400, st = starter || F * starterPct(kitchenT) / 100, pct = Math.round(st / F * 1000) / 10;
+  function amounts({ loaves, kitchenT, flour, starter, type, eve }) {
+    const F = 400, st = starter || F * starterPct(kitchenT, eve) / 100, pct = Math.round(st / F * 1000) / 10;
     // The video's percentages assume a stiff starter (1 part water, 2 parts flour).
     // Match the same total wetness with the starter at hand.
     const hy = hyd({ type }), sf = st / (1 + hy), sw = st - sf;
@@ -129,7 +135,7 @@
   // The next bread day the starter has to be ready for. Dough is mixed the day before.
   function target(s, st, now, from = 0) {
     const days = bakeDays(s), apart = days.length > 1 ? 12 : 20;
-    const open = d => { const mix = at(d, s.morning, -1); return d >= from && now < mix + 10 * H && !(st.used && st.used.t >= mix - apart * H); };
+    const open = d => { const mix = at(d, mixHour(s), -1); return d >= from && now < (isEve(s) ? eveLate(mix) : mix + 10 * H) && !(st.used && st.used.t >= mix - apart * H); };
     if (s.bakeDate) { const d = fromYmd(s.bakeDate); if (open(d)) return d; }
     let d = nextDay(now, days); while (!open(d) || (s.bakeDate && d < fromYmd(s.bakeDate) && fromYmd(s.bakeDate) - now > 0)) d = nextDay(at(d, 0, 1), days);
     // Asleep in the fridge: rather a bake day soon after than one it can't be ready for
@@ -141,18 +147,23 @@
   function daily(st, s, now) {
     const { hy, peak, pickRatio, feedOf, fit } = kit(s), have = () => st.feed?.kind === 'start' && !steps.some(x => x.seed) ? st.jar : null;
     const T = kitchen(s, now), cap = T >= 22 ? 5 : 4, steps = [];
-    const start = now >= at(now, 4) ? at(now, 4) : at(now, 4, -1), M = at(start, s.morning), late = M + 8 * H;
+    const eve = isEve(s), mixH = mixHour(s), feedH = eve ? eveFeed(s, T) : s.evening, before = eve ? 0 : -1;
+    const start = now >= at(now, 4) ? at(now, 4) : at(now, 4, -1), M = at(start, mixH), late = eve ? eveLate(M) : M + 8 * H;
     const push = (kind, due, extra) => { const t = Math.max(due, now); steps.push({ kind, due, t, now: due <= now + .5 * H, ...extra }); return t; };
-    const needAt = t => (s.starter || 400 * starterPct(kitchen(s, now, t)) / 100) * s.loaves;
+    const needAt = t => (s.starter || 400 * starterPct(kitchen(s, now, t), eve) / 100) * s.loaves;
     const ratio = st.feed && st.feed.kept ? Math.max(1, Math.min(5, st.feed.flour / st.feed.kept)) : 3;
-    let last = st.feed ? st.feed.t : null; const wish = s.bakeDate ? at(fromYmd(s.bakeDate), s.morning, -1) : 0;
+    let last = st.feed ? st.feed.t : null; const wish = s.bakeDate ? at(fromYmd(s.bakeDate), mixH, -1) : 0;
     const out = { st, T, steps, late: false, daily: true, short: null };
     let mixAt = M, mixT = null;
     // Can today's dough still be mixed?
     if (!(st.used && st.used.t >= start) && now < late && wish <= M) {
       const need = needAt(M), t0 = Math.max(now, M), age = last == null ? 1e9 : (t0 - last) / H, p = peak(ratio, T), low = st.jar != null && st.jar < need + 10;
       if (!low && age < .8 * p) mixT = last + .9 * p * H;
-      else if (!low && age <= 2.3 * p) mixT = t0;
+      else if (!low && age <= (eve ? 1.5 : 2.3) * p) mixT = t0;
+      else if (eve && now < at(start, feedH) + 2 * H) { // the usual morning feed, for tonight
+        const f = Math.max(now, at(start, feedH)), r = pickRatio((M - f) / H, T), z = fit(feedOf(Math.ceil((need + 40) / (1 + (1 + hy) * r) / 5) * 5, r), 0, have()), ready = f + .9 * peak(z.r, T) * H;
+        if (z.total >= need && ready <= late) { push('build', f, { ...z, evening: true }); mixT = Math.max(M, ready); }
+      }
       else { const seed = Math.ceil((need + 25) / (2 + hy) / 5) * 5, q = st.feed?.kind === 'start' ? fit(feedOf(seed, 1), 0, st.jar) : feedOf(low && st.jar >= 5 ? Math.min(seed, Math.round(st.jar)) : seed, 1), ready = now + .9 * peak(q.r, T) * H; if (ready <= late && q.total >= need) { push('build', now, { ...q, quick: true }); mixT = Math.max(M, ready); } }
       if (mixT > late) { mixT = null; steps.length = 0; }
       if (mixT) mixT = Math.ceil(mixT / (.5 * H)) * .5 * H;
@@ -164,21 +175,22 @@
       push('build', first, { ...f, evening: true }); return t + .9 * peak(f.r, T) * H;
     };
     if (!mixT) {
-      mixAt = Math.max(now < M ? M : at(M, s.morning, 1), wish);
+      const tooLate = eve && now < M && wish <= M && now > at(start, feedH); // it can't be ready tonight
+      mixAt = Math.max(now < M && !tooLate ? M : at(M, mixH, 1), wish);
       // Only a few grams to begin with: one feed now to grow it, and the dough a day later
       const h0 = have();
-      if (h0 != null && fit(feedOf(200, 5), 0, h0).total < needAt(mixAt) + 10) { push('feed', now, fit(feedOf(10, 5), 0, h0)); last = now; mixAt = at(mixAt, s.morning, 1); }
-      const buildAt = at(mixAt, s.evening, -1);
+      if (h0 != null && fit(feedOf(200, 5), 0, h0).total < needAt(mixAt) + 10) { push('feed', now, fit(feedOf(10, 5), 0, h0)); last = now; mixAt = at(mixAt, mixH, 1); }
+      const buildAt = at(mixAt, feedH, before);
       // Days without baking: one small feed each evening
-      for (let e = at(start, s.evening); e < buildAt - 6 * H; e = at(e, s.evening, 1)) if (last == null || last < e - 5 * H) push('feed', e, fit(feedOf(10, pickRatio(24, T, cap)), 0, have()));
+      for (let e = at(start, feedH); e < buildAt - 6 * H; e = at(e, feedH, 1)) if ((last == null || last < e - 5 * H) && !(eve && now > buildAt - 6 * H)) push('feed', e, fit(feedOf(10, pickRatio(24, T, cap)), 0, have()));
       if (last != null && last >= buildAt - 5 * H && !st.usedSince) { mixT = Math.max(mixAt, last + .9 * peak(ratio, T) * H); if (st.jar != null && st.jar < needAt(mixAt) + 10) out.short = st.jar; }
       else mixT = Math.max(mixAt, evening(mixAt, buildAt));
       mixT = Math.ceil(mixT / (.5 * H)) * .5 * H;
     }
-    const need = needAt(mixT), md = at(mixT, s.morning);
+    const need = needAt(mixT), md = at(mixT, mixH);
     push('mix', mixT, { need });
-    evening(at(md, s.morning, 1), Math.max(at(md, s.evening), mixT + H));
-    push('bake', at(md, 10, 1));
+    evening(at(md, mixH, 1), eve ? at(md, feedH, 1) : Math.max(at(md, feedH), mixT + H));
+    push('bake', eve ? eveBake(mixT, kitchen(s, now, mixT), need / s.loaves / 4) : at(md, 10, 1), eve ? { eve } : {});
     return Object.assign(out, { need, mixAt: mixT, day: at(md, 0, 1) });
   }
   const isDaily = (st, s) => st.loc === 'counter' && s.stay === 'counter' && (s.days?.length ? s.days.length === 7 : s.every !== 'week');
@@ -196,8 +208,8 @@
     // The next usual feeding time, at least 5 hours away
     const nextSlot = t => { let x = at(t, fh); while (x <= t + 5 * H) x = at(x, fh, 1); return x; };
     const day = target(s, st, now, from), T = kitchen(s, now);
-    const mixAt = at(day, s.morning, -1), buildAt = at(day, s.evening, -2);
-    const pct = starterPct(kitchen(s, now, mixAt)), need = (s.starter || 400 * pct / 100) * s.loaves;
+    const eve = isEve(s), mixAt = at(day, mixHour(s), -1), buildAt = eve ? at(day, eveFeed(s, kitchen(s, now, at(day, 8, -1))), -1) : at(day, s.evening, -2);
+    const pct = starterPct(kitchen(s, now, mixAt), eve), need = (s.starter || 400 * pct / 100) * s.loaves;
     const steps = [], out = { st, day, T, need, mixAt, steps, late: false, daily: false };
     if (!st.loc) return out;
 
@@ -205,6 +217,8 @@
     const lastT = st.feed ? st.feed.t : st.fridgeAt || now;
     const cap = T >= 22 ? 5 : 4;
     const settle = T >= 22 ? 1.5 : 2.5;
+    // Feed after an evening dough: nobody waits up for it, so it rises overnight and goes in the fridge in the morning
+    const nap = t => { const x = t + settle * H, h = new Date(x).getHours(), m = at(t, s.morning, new Date(t).getHours() < 6 ? 0 : 1); return eve && (h >= 23 || h < 6) ? { f: feedOf(10, pickRatio((m - t) / H, T)), t: m } : { f: feedOf(25, 1), t: x }; };
     const push = (kind, due, extra) => { const t = Math.max(due, now); steps.push({ kind, due, t, now: due <= now + .5 * H, ...extra }); return t; };
     let cur;
 
@@ -215,12 +229,12 @@
       const toFridge = s.stay === 'fridge' && outAt - now > DAY;
       if (st.usedSince) {
         const nextFeed = toFridge ? 0 : ((s.feed == null ? at(now, s.morning, 1) : nextSlot(now)) - now) / H;
-        const f = fit(toFridge ? feedOf(25, 1) : feedOf(10, pickRatio(nextFeed, T, cap)), 0, have());
+        const f = fit(toFridge ? nap(Math.max(now, st.used.t)).f : feedOf(10, pickRatio(nextFeed, T, cap)), 0, have());
         const t = push('after', st.used.t, f); cur = { t, r: f.r, known: true };
-        if (toFridge) push('fridge', t + settle * H);
+        if (toFridge) push('fridge', nap(t).t);
       } else if (toFridge) {
         if (!st.feed || (age > 6 && age > peak(cur.r, T) * 1.1)) { const t = push('feed', now, { ...fit(feedOf(25, 1), 0, have()), pre: true }); push('fridge', t + settle * H); }
-        else push('fridge', lastT + settle * H);
+        else push('fridge', nap(lastT).t);
       }
       if (toFridge) cur = null;
     }
@@ -237,7 +251,7 @@
     while (cur.t < buildAt - 4 * H && guard++ < 40) {
       const ready = cur.t + (cur.known ? .9 * peak(cur.r, T, cur.cold) * H : 0);
       const slot = nextSlot(cur.t);
-      let due = Math.max(slot, ready), isBuild = due > buildAt - 6 * H || Math.max(due, now) > buildAt - 6 * H;
+      let due = Math.max(slot, ready), gap = (eve ? 7.5 : 6) * H, isBuild = due > buildAt - gap || Math.max(due, now) > buildAt - gap;
       if (isBuild) due = Math.max(buildAt, ready);
       if (isBuild) {
         const t = Math.max(due, now), h = (mixAt - t) / H, r = pickRatio(h, T);
@@ -246,7 +260,7 @@
         break;
       }
       const t = Math.max(due, now);
-      const nextM = s.feed == null ? at(t, s.morning, 1) : nextSlot(t), nextIsBuild = nextM > buildAt - 6 * H;
+      const nextM = s.feed == null ? at(t, s.morning, 1) : nextSlot(t), nextIsBuild = nextM > buildAt - gap;
       const r = pickRatio(((nextIsBuild ? buildAt : nextM) - t) / H, T, cap);
       const f = fit(feedOf(nextIsBuild ? 15 : 10, r), 0, have());
       push('feed', due, { ...f, gap: (now - lastT) / H });
@@ -257,13 +271,13 @@
     if (lf && !cur.built && lf.t === cur.t) { const k = steps.indexOf(lf); steps.splice(k, 1); const h = have(); steps.splice(k, 0, fit(lf, need + 25, h)); cur.r = steps[k].r; }
     const readyAt = cur.t + .9 * peak(cur.r, T, cur.cold) * H;
     const mixT = Math.max(mixAt, Math.ceil(readyAt / (.5 * H)) * .5 * H);
-    out.miss = mixT > mixAt + 10 * H || !!(lf && lf.t === cur.t && steps.filter(x => x.seed).at(-1).total < need);
+    out.miss = mixT > (eve ? eveLate(mixAt) : mixAt + 10 * H) || !!(lf && lf.t === cur.t && steps.filter(x => x.seed).at(-1).total < need);
     if (mixT - mixAt > 2 * H) out.late = true;
     out.short = !cur.built && st.jar != null && cur.t === lastT && st.jar < need + 10 ? st.jar : null;
     push('mix', mixT, { need });
-    if (s.stay === 'fridge') { push('after2', mixT + .5 * H, feedOf(25, 1)); push('fridge2', mixT + (.5 + settle) * H); }
+    if (s.stay === 'fridge') { const z = nap(mixT + .5 * H); push('after2', mixT + .5 * H, z.f); push('fridge2', z.t); }
     else push('after2', mixT + .5 * H, feedOf(10, cap));
-    push('bake', at(day, 10));
+    push('bake', eve ? eveBake(mixT, kitchen(s, now, mixAt), need / s.loaves / 4) : at(day, 10), eve ? { eve } : {});
     return out;
   }
 
@@ -279,5 +293,5 @@
     return { level: st.usedSince ? Math.min(level, .3) : level, f, text, peakAt: st.feed.t + p * H, fedAt: st.feed.guess ? null : st.feed.t, low: st.usedSince };
   }
 
-  root.Engine = { H, DAY, DMI, at, ymd, fromYmd, outdoor, kitchenEst, kitchen, peak, pickRatio, rise, bulkHours, dough, coldLag, starterPct, amounts, derive, usedBefore, target, bakeDays, nextDay, hyd, plan, activity };
+  root.Engine = { H, DAY, DMI, at, ymd, fromYmd, outdoor, kitchenEst, kitchen, peak, pickRatio, rise, bulkHours, dough, coldLag, starterPct, isEve, amounts, derive, usedBefore, target, bakeDays, nextDay, hyd, plan, activity };
 })(typeof module === 'object' ? module.exports : window);

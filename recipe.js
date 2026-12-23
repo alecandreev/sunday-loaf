@@ -49,9 +49,9 @@
       warm ? 'Cover it, and put bowl and glass in the oven: off, light on' : 'Back in the bowl, cover it, glass beside it'] });
 
     add('fold', 'Stretch and fold', { vid: 927, foldstep: true, temp: true, do: [
-      'Wait until it has spread out flat',
+      ...(b.eve ? ['Fold it once before you go to bed'] : ['Wait until it has spread out flat']),
       'With wet hands, fold all four sides over',
-      'Flat again within the hour? Fold once more'] });
+      b.eve ? 'Cover it and leave it on the counter for the night' : 'Flat again within the hour? Fold once more'] });
 
     add('bulk', 'Let it rise', { bulk: true, temp: true, do: [
       `Wait until the sample has grown ${rise}% (30 mm becomes ${mm(rise)} mm)`,
@@ -142,8 +142,8 @@
     if (id === 'bulk') o.push(['over', 'It rose past the goal']);
     if (id === 'divide' || id === 'shape') { if (!b.tin) o.push(['relax', 'It’s tight or sticky to handle'], ['tin', 'It won’t hold its shape']); else o.push(['untin', 'It holds its shape after all']); }
     if (REST.includes(id) || (s.added && s.kind !== 'wait')) o.push(['cold', 'I have to stop for now']);
-    if (id === 'proof') o.push(['mode:night', 'I can’t bake it today']);
-    if (id === 'fridge') o.push(['mode:same', 'I want to bake it today']);
+    if (id === 'proof') o.push(['mode:night', b.eve ? 'I’ll bake it later' : 'I can’t bake it today']);
+    if (id === 'fridge') o.push(['mode:same', b.eve ? 'Bake it without the fridge' : 'I want to bake it today']);
     return o;
   }
   root.Recipe = { steps, options, RESULTS };

@@ -1,7 +1,7 @@
 {
 const E = Engine, { H, DAY } = E, $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const DEF = { loaves: 1, stay: 'counter', morning: 8, evening: 21, flour: 'mid', spot: 'warm', adj: 0, every: 'day' };
+const DEF = { loaves: 1, stay: 'counter', morning: 8, evening: 21, flour: 'mid', spot: 'warm', adj: 0, every: 'day', mixEve: 21 };
 let S = { ...DEF }, EV = [], BK = null, tab = 'starter', ready = false, store = null, note = '', undo = null, showAll = false, draft = null;
 // Two doughs can overlap: yesterday's is baked while today's is mixed. BK is the one on screen.
 const SLOTS = ['bake', 'bakeB'], BKS = { bake: null, bakeB: null }; let slot = 'bake', picked = false;
@@ -64,7 +64,7 @@ const deg = t => String(Math.round(t * 2) / 2) + ' °C';
 const TITLE = { out: 'Take it out and feed it', feed: 'Feed it', build: 'Big feed for the dough', mix: 'Mix the dough', after: 'Feed what is left', after2: 'Feed what is left', fridge: 'Put it in the fridge', fridge2: 'Put it back in the fridge', bake: 'Bake the bread' };
 const ttl = x => x.quick ? 'Feed it, then mix later' : x.evening ? 'Feed it for the next dough' : TITLE[x.kind];
 const mix = x => `keep ${x.seed} g, add ${x.add} g flour and ${x.water} g water`;
-const line = x => x.seed ? `${mix(x)[0].toUpperCase() + mix(x).slice(1)}. Makes ${x.total} g.` : x.kind === 'mix' ? `Uses ${x.need} g of starter. Leave the rest in the jar.` : x.kind === 'bake' ? 'Straight from the fridge into a hot pot' : x.kind.startsWith('fridge') ? 'Once you see small bubbles' : '';
+const line = x => x.seed ? `${mix(x)[0].toUpperCase() + mix(x).slice(1)}. Makes ${x.total} g.` : x.kind === 'mix' ? `Uses ${x.need} g of starter. Leave the rest in the jar.` : x.kind === 'bake' ? (x.eve ? `From about ${hm(near(x.t))}, after at least 8 hours in the fridge` : 'Straight from the fridge into a hot pot') : x.kind.startsWith('fridge') ? 'Once you see small bubbles' : '';
 
 // Painted jar in layers: jar.webp (empty), dough.webp cut to the current height, the glass lines again on top.
 // The band marks the height right after feeding; twice that is the peak. The painting has few bubbles low down and many
@@ -121,7 +121,8 @@ const breadTm = () => SLOTS.some(k => { const b = BKS[k]; return b && b.mode ===
 // ---------- first time: what the starter and the routine are like
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
 let su = null, suErr = '';
-const setup0 = () => ({ stay: 'counter', loc: null, g: '', type: 'regular', fed: '', feed: 21, days: [0], morning: 8, loaves: 1, temp: E.kitchen(S, now()) });
+const setup0 = () => ({ stay: 'counter', loc: null, g: '', type: 'regular', fed: '', feed: 21, days: [0], mix: 'morning', morning: 8, mixEve: 21, loaves: 1, temp: E.kitchen(S, now()) });
+const MIX = [['morning', 'Morning'], ['evening', 'Evening']], MIXSUB = { morning: 'It rises during the day. You bake the next day.', evening: 'It rises overnight. You shape it in the morning and bake that evening.' };
 const clock = h => String(h).padStart(2, '0') + ':00';
 const dayPick = (a, on) => `<div class="seg days" role="group" aria-label="Bake days">${DAYS.map(([d, t]) => `<button data-a="${a}:${d}" aria-pressed="${on.includes(d)}">${t}</button>`).join('')}</div>`;
 const daysText = d => d.length === 7 ? 'every day' : DAYS.filter(x => d.includes(x[0])).map(x => x[1]).join(', ');
@@ -137,7 +138,7 @@ function setup() {
     + row('When did you last feed it?', 'Leave it empty if you don’t remember', `<input id="su-fed" type="datetime-local" max="${dt(now())}" value="${esc(su.fed)}" aria-label="Last fed">`))}
   ${part('Your routine', row('When do you like to feed it?', '', step('feed', clock(su.feed)))
     + row('Which days do you bake?', su.days.length === 7 && su.stay === 'fridge' ? 'Baking every day only works from the counter, so the plan will keep it there.' : '', dayPick('suday', su.days))
-    + row('What time do you mix the dough?', 'In the morning, so it can rise before night. You bake the next day.', step('morning', clock(su.morning)))
+    + row('When do you mix the dough?', MIXSUB[su.mix], pick('mix', MIX, su.mix)) + row('What time?', '', su.mix === 'evening' ? step('mixEve', clock(su.mixEve)) : step('morning', clock(su.morning)))
     + row('How many loaves at a time?', '', pick('loaves', [[1, '1'], [2, '2']], su.loaves))
     + row('How warm is your kitchen?', '', step('temp', deg(su.temp))), 'tint')}
   <section class="part"><div class="in">${suErr ? `<p class="warn" role="alert">${suErr}</p>` : ''}<button class="go" data-a="sudone">Make my plan</button></div></section>`;
@@ -147,7 +148,7 @@ function setupDone() {
   suErr = g != null && !(g >= 1 && g <= 2000) ? 'Write the amount in grams, between 1 and 2000, or leave it empty.' : t != null && !(t <= n + 90e3) ? 'The last feed can’t be in the future.' : '';
   if (suErr) return render();
   const est = E.kitchenEst(n);
-  saveS({ stay: su.days.length === 7 ? 'counter' : su.stay, type: su.type, feed: su.feed, days: su.days, morning: su.morning, loaves: su.loaves, ...(su.feed >= 17 ? { evening: su.feed } : {}), ...(su.temp !== est ? { temp: su.temp, tempAt: n, tempOff: su.temp - est } : {}) });
+  saveS({ stay: su.days.length === 7 ? 'counter' : su.stay, type: su.type, feed: su.feed, days: su.days, mix: su.mix, mixEve: su.mixEve, morning: su.mix === 'evening' && su.feed <= 12 ? su.feed : su.morning, loaves: su.loaves, ...(su.feed >= 17 ? { evening: su.feed } : {}), ...(su.temp !== est ? { temp: su.temp, tempAt: n, tempOff: su.temp - est } : {}) });
   log([{ kind: 'start', t: t ?? n - (loc === 'fridge' ? 7 : 1) * DAY, g, loc, ...(t == null ? { guess: true, at: n } : {}) }], 'Your plan is ready'); scrollTo(0, 0);
 }
 function starter() {
@@ -157,11 +158,11 @@ function starter() {
   const lf = evs.find(e => e.kind === 'feed' || (e.kind === 'start' && !e.guess)), lu = evs.find(e => e.kind === 'used'), at2 = e => `${dayDiff(e.t) ? long(e.t).replace(/^tomorrow$/, '') + ' ' : ''}${hm(e.t)}`, when2 = e => dayDiff(e.t) === -1 ? 'yesterday ' + hm(e.t) : at2(e);
   const last = p.st.loc ? [lf && `Last fed ${when2(lf)}`, lu && `last used ${when2(lu)} (${+lu.g} g)`].filter(Boolean).join(', ') : '';
   const big = p.steps.find(x => x.kind === 'build'), small = big && !big.now && tm.some(x => x.kind === 'feed') ? `Small on purpose. It stays on the counter, and the big feed ${long(big.t)} at ${hm(near(big.t))} makes enough for the dough.` : '';
-  const row = (x, only) => `<li class="${x.kind === 'bake' ? 'bread' : ''}"><time>${only === true ? (x.kind === 'bake' ? 'Any time' : hm(near(x.t))) : `${dname(near(x.t))}<br><span class="soft small">${x.kind === 'bake' ? '' : hm(near(x.t))}</span>`}</time><div><b>${ttl(x)}</b><br><span class="soft">${line(x)}</span></div></li>`;
+  const row = (x, only) => `<li class="${x.kind === 'bake' ? 'bread' : ''}"><time>${only === true ? (x.kind === 'bake' ? (x.eve ? 'From ' + hm(near(x.t)) : 'Any time') : hm(near(x.t))) : `${dname(near(x.t))}<br><span class="soft small">${x.kind === 'bake' ? '' : hm(near(x.t))}</span>`}</time><div><b>${ttl(x)}</b><br><span class="soft">${line(x)}</span></div></li>`;
   return `<div class="hero"><div class="in">${p.st.loc ? `<div class="where" role="group" aria-label="Where the starter is">${[['counter', 'On the counter'], ['fridge', 'In the fridge']].map(([k, t]) => `<button data-a="loc:${k}" aria-pressed="${p.st.loc === k}">${t}</button>`).join('')}</div>` : ''}<div class="say"><h1>${c.h}</h1><p class="small">${esc(a.text)}${a.peakAt && a.f < .9 && !a.low && p.st.loc !== 'fridge' ? `. At its highest around ${hm(near(a.peakAt))}, then it sinks.` : ''}</p></div>${jar(a, p.st.loc === 'fridge', a.fedAt ? `fed ${dayDiff(a.fedAt) ? new Date(a.fedAt).toLocaleDateString('en-GB', { weekday: 'short' }) : hm(a.fedAt)}` : '')}<div class="wide">${c.body}${c.btn ? `<div class="row acts">${c.btn}</div>` : ''}${last ? `<p class="small last">${last}</p>` : ''}</div></div></div>
-  ${SLOTS.some(k => BKS[k]) ? `<section><div class="in">${SLOTS.filter(k => BKS[k]).map(k => `<div class="set"><div><b>${doughName(BKS[k])}</b><br><span class="soft">${breadLine(BKS[k])}</span></div><button data-a="bake:${k}">Continue</button></div>`).join('')}</div></section>` : ''}${p.st.loc ? `<section><div class="in">${td.length ? `<h2>Today</h2><ul class="tl">${td.map(x => row(x, true)).join('')}</ul>` : ''}${tm.length || breadTm() || !td.length ? `<h2>${tm.length || breadTm() ? 'Tomorrow' : 'Next'}</h2><ul class="tl">${breadTm() ? `<li class="bread"><time>Any time</time><div><b>Bake today’s dough</b><br><span class="soft">${bakeSpan()}</span></div></li>` : ''}${(tm.length ? tm : breadTm() ? [] : p.steps.filter(x => !x.now).slice(0, 1)).map(x => row(x, !!tm.length)).join('')}</ul>` : ''}${small ? `<p class="soft small">${small}</p>` : ''}${p.daily ? `<div class="set"><div><b>Loaves in the next dough</b></div>${seg('loaves', [[1, '1'], [2, '2']], S.loaves)}</div>` : ''}</div></section>` : ''}
+  ${SLOTS.some(k => BKS[k]) ? `<section><div class="in">${SLOTS.filter(k => BKS[k]).map(k => `<div class="set"><div><b>${doughName(BKS[k])}</b><br><span class="soft">${breadLine(BKS[k])}</span></div><button data-a="bake:${k}">Continue</button></div>`).join('')}</div></section>` : ''}${p.st.loc ? `<section><div class="in">${td.length ? `<h2>Today</h2><ul class="tl">${td.map(x => row(x, true)).join('')}</ul>` : ''}${tm.length || breadTm() || !td.length ? `<h2>${tm.length || breadTm() ? 'Tomorrow' : 'Next'}</h2><ul class="tl">${breadTm() ? `<li class="bread"><time>${SLOTS.some(k => BKS[k]?.eve && BKS[k].mode === 'night') ? 'Evening' : 'Any time'}</time><div><b>Bake today’s dough</b><br><span class="soft">${bakeSpan()}</span></div></li>` : ''}${(tm.length ? tm : breadTm() ? [] : p.steps.filter(x => !x.now).slice(0, 1)).map(x => row(x, !!tm.length)).join('')}</ul>` : ''}${small ? `<p class="soft small">${small}</p>` : ''}${p.daily ? `<div class="set"><div><b>Loaves in the next dough</b></div>${seg('loaves', [[1, '1'], [2, '2']], S.loaves)}</div>` : ''}</div></section>` : ''}
   <section><div class="in">
-  ${p.st.loc ? fold('plan', p.daily ? 'The next days' : `Plan until ${new Date(p.day).toLocaleDateString('en-GB', { weekday: 'long' })}’s bread`, p.daily ? 'A new dough every morning' : `${p.steps.length} steps, ${S.loaves === 2 ? 'two loaves' : 'one loaf'}`, `${p.daily ? '<p class="soft small">Mix in the morning, feed in the evening, bake the next day. It repeats as long as the starter is on the counter.</p>' : ''}<ul class="tl">${p.steps.map(row).join('')}</ul>`) : ''}
+  ${p.st.loc ? fold('plan', p.daily ? 'The next days' : `Plan until ${new Date(p.day).toLocaleDateString('en-GB', { weekday: 'long' })}’s bread`, p.daily ? `A new dough every ${E.isEve(S) ? 'evening' : 'morning'}` : `${p.steps.length} steps, ${S.loaves === 2 ? 'two loaves' : 'one loaf'}`, `${p.daily ? `<p class="soft small">${E.isEve(S) ? 'Feed in the morning, mix in the evening, bake the next evening.' : 'Mix in the morning, feed in the evening, bake the next day.'} It repeats as long as the starter is on the counter.</p>` : ''}<ul class="tl">${p.steps.map(row).join('')}</ul>`) : ''}
   ${fold('set', 'Settings', `${p.daily ? 'Baking every day' : `Baking ${daysText(E.bakeDays(S))}`}, kitchen ${deg(p.T)}`, `
    <div class="set"><div><b>Next bread day</b></div><div class="row"><input id="bake" type="date" style="width:170px" value="${E.ymd(p.day)}" min="${E.ymd(n)}" aria-label="Next bread day"><button data-a="skip">Skip</button></div></div>
    ${p.daily ? '' : `<div class="set"><div><b>Loaves</b></div>${seg('loaves', [[1, '1'], [2, '2']], S.loaves)}</div>`}
@@ -169,32 +170,33 @@ function starter() {
    <div class="set"><div><b>I bake</b></div>${dayPick('day', p.daily ? DAYS.map(d => d[0]) : E.bakeDays(S))}</div>
    <div class="set"><div><b>Starter</b><br><span class="soft small">Stiff has half as much water</span></div>${seg('type', [['regular', 'Regular'], ['stiff', 'Stiff']], S.type || 'regular')}</div>
    <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.T === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.T))}</div>
-   <div class="set"><div><b>Time to mix the dough</b></div>${stepper('morning', String(S.morning).padStart(2, '0') + ':00')}</div><div class="set"><div><b>Evening</b></div>${stepper('evening', S.evening + ':00')}</div>${p.daily ? '' : `<div class="set"><div><b>Usual feeding time</b></div>${stepper('feed', clock(S.feed ?? S.morning))}</div>`}`)}
+   <div class="set"><div><b>I mix the dough in the</b></div>${seg('mix', MIX, S.mix || 'morning')}</div>
+   ${(M => `<div class="set"><div><b>Time to mix the dough</b></div>${M[0]}</div><div class="set"><div><b>Feed for the dough</b><br><span class="soft small">${E.isEve(S) ? 'The same morning' : 'The evening before'}</span></div>${M[1]}</div>`)(E.isEve(S) ? [stepper('mixEve', clock(S.mixEve)), stepper('morning', clock(S.morning))] : [stepper('morning', clock(S.morning)), stepper('evening', clock(S.evening))])}${p.daily ? '' : `<div class="set"><div><b>Usual feeding time</b></div>${stepper('feed', clock(S.feed ?? S.morning))}</div>`}`)}
   ${fold('log', 'Diary', evs[0] ? `${evs.length > 1 ? 'What you have done, newest first' : EVT(evs[0])}` : 'Nothing yet', (evs.length ? `<ul class="tl log">${evs.slice(0, showAll ? 120 : 6).map(e => `<li><time>${dname(e.t)}<br><span class="soft small">${hm(e.t)}</span></time><div>${EVT(e)}</div><button data-a="edit:${esc(e.id)}">Edit</button></li>`).join('')}</ul>${evs.length > 6 && !showAll ? '<button data-a="all">Show older</button>' : ''}` : '<p class="soft">It fills in by itself as you feed the starter and follow the recipe.</p>') + (p.st.loc ? '<p class="soft small">The recipe adds the starter it uses. Took some for pancakes or a friend? <button class="txt" style="min-height:0;padding:0" data-a="dlg:used">Add it here</button></p>' : ''))}
   </div></section>`;
 }
-const perLoaf = () => S.starter || E.amounts({ loaves: 1, kitchenT: E.kitchen(S, now()), flour: S.flour, type: S.type }).starter;
-const suggest = own => { const d = E.amounts({ loaves: 1, kitchenT: E.kitchen(S, now()), flour: S.flour, type: S.type }).starter; return own && own !== d ? `<br><span class="soft small"><button class="txt" style="min-height:0;padding:0" data-a="unstarter">Suggested: ${d} g</button></span>` : ''; };
+const perLoaf = () => S.starter || E.amounts({ loaves: 1, kitchenT: E.kitchen(S, now()), flour: S.flour, type: S.type, eve: E.isEve(S) }).starter;
+const suggest = own => { const d = E.amounts({ loaves: 1, kitchenT: E.kitchen(S, now()), flour: S.flour, type: S.type, eve: E.isEve(S) }).starter; return own && own !== d ? `<br><span class="soft small"><button class="txt" style="min-height:0;padding:0" data-a="unstarter">Suggested: ${d} g</button></span>` : ''; };
 const seg = (k, o, v) => `<div class="seg" role="group">${o.map(([x, t]) => `<button id="s-${k}-${x}" data-a="set:${k}:${x}" aria-pressed="${x === v}">${t}</button>`).join('')}</div>`;
 const stepper = (k, t) => `<div class="step"><button id="m-${k}" data-a="dec:${k}" aria-label="Lower">−</button><b>${t}</b><button id="p-${k}" data-a="inc:${k}" aria-label="Higher">+</button></div>`;
 
 // ---------- recipe side
-const conf = () => ({ loaves: S.loaves, kitchenT: E.kitchen(S, now()), flour: S.flour, starter: S.starter, type: S.type });
+const conf = () => ({ loaves: S.loaves, kitchenT: E.kitchen(S, now()), flour: S.flour, starter: S.starter, type: S.type, eve: E.isEve(S) }), spot = () => E.isEve(S) ? 'counter' : S.spot;
 const table = a => `<div class="grams">${[[a.flour, 'flour'], [a.water, 'water'], [a.starter, 'starter'], [a.salt, 'salt']].map(([v, k]) => `<div><b>${v} g</b><span>${k}</span></div>`).join('')}</div>`;
 function recipe() {
   const on = SLOTS.filter(k => BKS[k]), sw = on.length < 2 ? '' : `<div class="in sw"><div class="seg" role="group" aria-label="Which dough">${on.map(k => `<button data-a="slot:${k}" aria-pressed="${k === slot}">${doughName(BKS[k])}</button>`).join('')}</div></div>`;
   if (!BK) {
-    const c = conf(), a = E.amounts(c), d = S.spot === 'warm' ? 24 : c.kitchenT, h = E.bulkHours(d, a.pct);
-    return sw + `<div class="hero"><div class="in"><div class="top"><span>Recipe</span></div><div class="wide"><h1>${S.loaves === 2 ? 'Two loaves' : 'One loaf'} for a ${deg(c.kitchenT)} kitchen</h1>${table(a)}<p>About ${h} hours to rise, then ${S.mode === 'same' ? '1 to 3 hours more' : 'a night in the fridge'}</p><div class="row"><button class="go" data-a="begin">Start baking</button></div></div></div></div>
+    const c = conf(), a = E.amounts(c), d = spot() === 'warm' ? 24 : c.kitchenT, h = E.bulkHours(d, a.pct);
+    return sw + `<div class="hero"><div class="in"><div class="top"><span>Recipe</span></div><div class="wide"><h1>${S.loaves === 2 ? 'Two loaves' : 'One loaf'} for a ${deg(c.kitchenT)} kitchen</h1>${table(a)}<p>About ${h} hours to rise, then ${S.mode === 'same' ? '1 to 3 hours more' : c.eve ? 'at least 8 hours in the fridge' : 'a night in the fridge'}</p><div class="row"><button class="go" data-a="begin">Start baking</button></div></div></div></div>
     <section><div class="in"><h2>This time</h2><div class="rows">
     <div class="set"><div><b>Loaves</b></div>${seg('loaves', [[1, '1'], [2, '2']], S.loaves)}</div>
     <div class="set"><div><b>Starter per loaf</b>${suggest(S.starter)}</div>${stepper('starter', `${perLoaf()} g`)}</div>
     <div class="set"><div><b>Kitchen</b></div>${stepper('temp', deg(c.kitchenT))}</div>
     <div class="set"><div>${q('protein', 'Protein in the flour', 'It’s on the bag. More protein holds more water.')}</div>${seg('flour', [['low', 'Under 10%'], ['mid', '10–12%'], ['high', 'Over 12%']], S.flour)}</div>
-    <div class="set"><div>${q('spot', 'Rises in', `Warm spot: in the oven, switched off, with the light on.${c.kitchenT < 22 ? ` On the counter it takes about ${E.bulkHours(c.kitchenT, a.pct)} hours.` : ''}`)}</div>${seg('spot', [['warm', 'Warm spot'], ['counter', 'Counter']], S.spot)}</div>
-    <div class="set"><div><b>Bake it</b></div>${seg('mode', [['night', 'Next day'], ['same', 'Same day']], S.mode || 'night')}</div>
+    ${c.eve ? say('overnight', 'Rises overnight on the counter') : `<div class="set"><div>${q('spot', 'Rises in', `Warm spot: in the oven, switched off, with the light on.${c.kitchenT < 22 ? ` On the counter it takes about ${E.bulkHours(c.kitchenT, a.pct)} hours.` : ''}`)}</div>${seg('spot', [['warm', 'Warm spot'], ['counter', 'Counter']], S.spot)}</div>`}
+    <div class="set"><div><b>Bake it</b></div>${seg('mode', c.eve ? [['night', 'From the fridge'], ['same', 'Without fridge']] : [['night', 'Next day'], ['same', 'Same day']], S.mode || 'night')}</div>
     ${S.adj ? `<div class="set"><div><b>Rise goal ${Math.abs(S.adj)}% ${S.adj > 0 ? 'higher' : 'lower'}</b><br><span class="soft small">After your last breads</span></div><button data-a="unadj">Reset</button></div>` : ''}</div></div></section>
-    <section><div class="in">${fold('steps', 'All steps', '', `<ol class="do">${Recipe.steps({ ...S, dough: d, mode: S.mode || 'night' }, a, E).slice(0, -1).map(s => `<li>${s.title}${s.time || s.timer ? ` <span class="soft small">${s.time || (s.timer >= 60 ? s.timer / 60 + ' h' : s.timer + ' min')}</span>` : ''}</li>`).join('')}</ol>`)}<p class="soft small">Based on <a href="https://youtu.be/msqU-ylXWUs">The Bread Code’s recipe</a>.</p></div></section>`;
+    <section><div class="in">${fold('steps', 'All steps', '', `<ol class="do">${Recipe.steps({ ...S, spot: spot(), eve: c.eve, dough: d, mode: S.mode || 'night' }, a, E).slice(0, -1).map(s => `<li>${s.title}${s.time || s.timer ? ` <span class="soft small">${s.time || (s.timer >= 60 ? s.timer / 60 + ' h' : s.timer + ' min')}</span>` : ''}</li>`).join('')}</ol>`)}<p class="soft small">Based on <a href="https://youtu.be/msqU-ylXWUs">The Bread Code’s recipe</a>.</p></div></section>`;
   }
   const L = Recipe.steps(BK, BK.a, E), i = Math.min(BK.i, L.length - 1), s = L[i], done = BK.done || {}, tick = (BK.timers || {})[s.id];
   const D = E.dough(BK, now());
@@ -227,11 +229,11 @@ function foldWhen(D, tick) {
   const n = D.folds, why = [n ? 'Counted from your last extra fold.' : '', D.tight ? 'Moved forward, so it comes before the dough has finished rising.' : ''].filter(Boolean).join(' ');
   if (D.noFold) return say('fold', 'You can skip this fold', 'The dough is almost done rising, and folding now would knock the air out.');
   if (n >= 3) return say('fold', 'You can probably skip this fold', `It has had ${n} extra rounds. Only fold it if it has spread out flat.`);
-  if (!D.foldAt) return say('fold', 'Fold it about 2 hours after you made it round');
+  if (!D.foldAt) return say('fold', BK.eve ? 'Fold it about 45 minutes after you made it round' : 'Fold it about 2 hours after you made it round');
   if (tick) return `<div class="timer"><div><div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">Ends at ${hm(tick)}, without sound</span></div><button data-a="stop">Clear</button></div>`;
   return D.foldAt > now() + 60e3 ? `<div class="timer"><div><div class="num">${hm(near(D.foldAt))}</div>${q('fold', 'Time for the fold', why)}</div><button data-a="until:${Math.round(D.foldAt)}">Start timer</button></div>` : say('fold', 'It has rested long enough, fold it now');
 }
-const nightTip = D => (h => h >= 23 || h < 6)(new Date(D.risen).getHours()) ? ' Too late for you? Use “I have to stop for now” below and put it in the fridge.' : '';
+const nightTip = D => (h => h >= 23 || h < 6)(new Date(D.risen).getHours()) ? BK.eve ? ' Too early for you? Leave the bowl somewhere cooler overnight.' : ' Too late for you? Use “I have to stop for now” below and put it in the fridge.' : '';
 // How warm the dough is inside, and what that does to the rest
 function doughTemp(D, s) {
   const r = D.read, n = now(), up = D.risen > n;
@@ -291,14 +293,14 @@ $('dlg').addEventListener('submit', e => {
     if (f[n] === '') { if (k === 'used') return $('err').textContent = 'Write how many grams.'; o[n] = null; } else o[n] = Math.round(+f[n]);
   }
   if (k === 'feed' && (o.flour === 0 || o.kept === 0)) return $('err').textContent = 'Kept and flour must be more than 0. Leave them empty if you don’t know.';
-  o.t = old && f.t === dt(old.t) ? old.t : t; if (k === 'start') { o.loc = old.loc; if (old.guess && o.t === old.t) o.guess = true; } closeDlg();
+  o.t = old && f.t === dt(old.t) ? old.t : t; if (k === 'start') { o.loc = old.loc; if (old.guess && o.t === old.t) { o.guess = true; if (old.at) o.at = old.at; } } closeDlg();
   if (old) { EV = EV.map(x => x.id === old.id ? { id: old.id, ...o } : x); store.set('events/' + old.id, o); toast('Changed', () => { store.set('events/' + old.id, (({ id, ...r }) => r)(old)); }); render(); }
   else log([o], k === 'feed' ? 'Feed logged' : `Logged ${o.g} g used`);
 });
 
 // ---------- actions
 document.addEventListener('input', e => { if (su && e.target.id?.startsWith('su-')) su[e.target.id.slice(3)] = e.target.value; });
-const LIM = { cold: [-15, 15, 15], temp: [14, 30, .5], starter: [40, 160, 5], bs: [40, 160, 5], morning: [5, 12, 1], feed: [5, 23, 1], evening: [17, 23, 1] };
+const LIM = { cold: [-15, 15, 15], temp: [14, 30, .5], starter: [20, 160, 5], bs: [20, 160, 5], morning: [5, 12, 1], mixEve: [17, 22, 1], feed: [5, 23, 1], evening: [17, 23, 1] };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const [a, k, v] = b.dataset.a.split(':');
   if (a === 'close') return closeDlg(); if (!ready) return;
@@ -376,7 +378,7 @@ function oddly(k, v, L) {
   if (k === 'over') change({ over: true, done: { ...BK.done, bulk: n }, i: BK.i + 1 }, 'Noted. The rest is shorter now.');
   if (k === 'tin') change({ tin: true }, 'Changed to a loaf tin');
   if (k === 'untin') change({ tin: false }, 'Back to the pot');
-  if (k === 'mode') change({ mode: v, timers: {} }, v === 'night' ? 'Changed to baking tomorrow' : 'Changed to baking today');
+  if (k === 'mode') change({ mode: v, timers: {} }, BK.eve ? (v === 'night' ? 'It goes in the fridge first' : 'Changed to baking without the fridge') : v === 'night' ? 'Changed to baking tomorrow' : 'Changed to baking today');
   if (k === 'cold') change({ cold: { t: n }, timers: {} }, 'Paused in the fridge');
   if (k === 'warm' && BK.cold) { const o = { cold: null, colds: [...(BK.colds || []), { t: BK.cold.t, end: n }] }; change(o, 'Times moved.' + later(o)); }
 }
@@ -398,7 +400,7 @@ function reading(v, t) {
 function relog() { const e = BK.usedId && EV.find(x => x.id === BK.usedId); if (!e || e.g === BK.a.starter) return; const v = { kind: 'used', g: BK.a.starter, t: e.t }; EV = EV.map(x => x.id === e.id ? { id: e.id, ...v } : x); store.set('events/' + e.id, v); render(); }
 function resize(loaves, per) { saveB({ loaves, touched: true, a: E.amounts({ ...conf(), loaves, starter: per }) }); if (per !== perLoaf()) saveS({ starter: per }); if (BK.logged) relog(); }
 const endBK = () => { const k = slot; BKS[k] = null; picked = false; slot = SLOTS.find(x => BKS[x]) || 'bake'; BK = BKS[slot]; store.set('state/' + k, { on: false }); };
-function begin() { const c = conf(), was = prior(), w = was && was.g / c.loaves; if (w >= 40 && w <= 160) c.starter = w; saveB({ on: true, t: now(), i: 0, done: {}, timers: {}, loaves: S.loaves, spot: S.spot, mode: S.mode || 'night', adj: S.adj || 0, dough: S.spot === 'warm' ? 24 : c.kitchenT, dough0: S.spot === 'warm' ? 24 : c.kitchenT, room: c.kitchenT, temps: [], a: E.amounts(c), res: null, logged: false, touched: false, extra: [], colds: [], cold: null, tin: false, over: false }); }
+function begin() { const c = conf(), was = prior(), w = was && was.g / c.loaves; if (w >= (c.eve ? 20 : 40) && w <= 160) c.starter = w; saveB({ on: true, t: now(), i: 0, done: {}, timers: {}, loaves: S.loaves, spot: spot(), eve: c.eve, mode: S.mode || 'night', adj: S.adj || 0, dough: spot() === 'warm' ? 24 : c.kitchenT, dough0: spot() === 'warm' ? 24 : c.kitchenT, room: c.kitchenT, temps: [], a: E.amounts(c), res: null, logged: false, touched: false, extra: [], colds: [], cold: null, tin: false, over: false }); }
 document.addEventListener('change', e => { if (e.target.id === 'bake' && e.target.value) { const v = e.target.value; e.target.blur(); if (v >= E.ymd(now())) saveS({ bakeDate: v }); render(); } });
 document.addEventListener('focusout', e => { if (e.target.id === 'bake') setTimeout(render, 0); });
 $('tab-starter').onclick = () => go('starter'); $('tab-recipe').onclick = () => go('recipe');
