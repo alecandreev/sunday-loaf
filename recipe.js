@@ -1,0 +1,150 @@
+// The recipe, written for the kitchen: only what you need while your hands are in the dough.
+// Source: The Bread Code's video, checked against his book and other sources. Deviations are listed in NOTES.md, not shown in the app.
+(function (root) {
+  const g = n => n + ' g';
+  function steps(b, a, E) {
+    const two = b.loaves === 2, warm = b.spot === 'warm', T = b.dough, rise = E.rise(T, b.adj || 0);
+    const mm = r => Math.round(30 * (1 + r / 100));
+    const L = [];
+    const add = (id, title, o) => L.push({ id, title, ...o });
+
+    // Each line is short and complete. No "?" here: that is only for the messages about times.
+    add('ready', 'Check the starter', { do: [
+      'It has doubled and is full of bubbles', 'Not there yet? Wait an hour',
+      `You have ${g(a.starter)}, plus 25 g to keep`] });
+
+    add('weigh', 'Weigh everything', { amounts: true, do: [
+      `Water at about ${a.waterT} °C`,
+      `Keep ${g(a.hold)} of the water aside`] });
+
+    add('mix', 'Mix by hand', { vid: 558, time: two ? 'About 4 minutes' : 'About 2 minutes', do: [
+      'Stir starter, salt and water',
+      'Add the flour',
+      'Squeeze until no dry flour is left',
+      'Only if it feels stiff: add the water you kept aside'] });
+
+    add('rest1', 'Rest', { timer: 15, do: ['Cover the bowl and leave it'] });
+
+    add('knead', 'Knead in the bowl', { vid: 704, timer: two ? 8 : 5, do: [
+      'With wet hands, fold the dough over itself',
+      'Turn the bowl and repeat',
+      'Stop when it is elastic and lifts in one piece',
+      'Tears or stays like batter? Use “Not going to plan?”'] });
+
+    add('rest2', 'Rest, then test', { vid: 750, timer: 15, do: [
+      'After the rest, stretch a small piece',
+      'Almost see-through? Go on',
+      'Tears at once? Knead 2 to 3 minutes more'] });
+
+    add('sample', 'Take a sample', { vid: 765, temp: true, do: [
+      'Press a bit of dough flat in a narrow glass',
+      'Mark the height',
+      `Mark the goal, ${rise}% higher (30 mm becomes ${mm(rise)} mm)`,
+      'Keep the glass next to the dough'] });
+
+    add('round', 'Make it round', { vid: 863, temp: true, do: [
+      'Tip the dough out on a clean counter, no flour',
+      'With wet hands, drag it towards you until the top is smooth',
+      'Tears or falls apart? Use “Not going to plan?”',
+      warm ? 'Cover it, and put bowl and glass in the oven: off, light on' : 'Back in the bowl, cover it, glass beside it'] });
+
+    add('fold', 'Stretch and fold', { vid: 927, foldstep: true, temp: true, do: [
+      'Wait until it has spread out flat',
+      'With wet hands, fold all four sides over',
+      'Flat again within the hour? Fold once more'] });
+
+    add('bulk', 'Let it rise', { bulk: true, temp: true, do: [
+      `Wait until the sample has grown ${rise}% (30 mm becomes ${mm(rise)} mm)`,
+      'The dough is puffy, wobbles and has bubbles at the edges',
+      ...(b.colds?.length ? ['The middle may still be cold from the fridge'] : [])] });
+
+    if (two) add('divide', 'Divide in two', { vid: 1101, timer: 15, do: [
+      'Flour the table and cut the dough in two equal pieces',
+      'Pull each piece gently into a ball',
+      'Let them rest for 15 minutes'] });
+
+    if (b.tin) add('shape', two ? 'Into the tins' : 'Into the tin', { do: [
+      'Grease the tin well',
+      `With wet hands, lay ${two ? 'one half' : 'the dough'} in. Half full is right`,
+      'Smooth the top with a wet hand',
+      ...(two ? ['Do the same with the second', 'Only one tin? Keep that half covered in the fridge'] : [])] });
+    else add('shape', two ? 'Shape both loaves' : 'Shape the loaf', { vid: 995, do: [
+      two ? 'Turn one piece over on a floured table, sticky side up' : 'Flour the top and tip it out, sticky side up',
+      'Fold one side to the middle, then the other over it',
+      'Roll it up tight from the top',
+      'Flour the outside and put it in the basket, seam up',
+      ...(two ? ['Do the same with the second'] : [])] });
+
+    if (b.mode === 'same') {
+      add('proof', 'Second rise', { vid: 1162, timer: b.over ? 30 : 60, do: [
+        `Cover it and leave it out for ${b.over ? '30 minutes' : '1 hour'}`,
+        'Press a floured finger 1 cm in', 'Dent still there after a minute? It is ready',
+        `Springs back? Test every 15 minutes${b.over ? '' : ', up to 3 hours'}`,
+        `Turn the oven on when it is close, it needs ${b.tin ? 30 : 45} minutes`] });
+    } else {
+      add('fridge', 'Into the fridge', { cold: true, do: [two ? 'Cover both, straight into the fridge' : 'Cover it, straight into the fridge'] });
+    }
+
+    const oven = 'Oven at 230 °C, top and bottom heat, no fan';
+    if (b.tin) add('heat', 'Heat the oven', { timer: 30, chilled: true, do: [
+      oven, b.mode === 'same' ? 'Leave the tin on the counter meanwhile' : 'Keep the tin in the fridge until it is hot'] });
+    else add('heat', 'Heat the oven and pot', { timer: 45, chilled: true, do: [
+      'Put the empty pot and lid in the oven', oven,
+      b.mode === 'same' ? 'Dough in the freezer for the last 30 minutes' : 'Keep the dough in the fridge until the pot is hot'] });
+
+    if (!b.tin) add('score', 'Turn out and cut', { vid: 1465, do: [
+      two ? 'Turn one loaf out onto baking paper' : 'Turn it out onto baking paper', ...(two ? [b.mode === 'same' ? 'Move the other from the freezer to the fridge' : 'The other stays in the fridge'] : []),
+      'Cut one long line, 1 cm deep and a little off centre, blade almost flat'] });
+
+    const brown = ['Bake until deep brown, 15 to 25 minutes', '96 to 98 °C in the middle'];
+    const bake = (n, x) => {
+      if (b.tin) {
+        add('lid' + n, x + 'Bake it covered', { timer: 30, do: ['Cover the tin loosely with foil', 'Bake at 230 °C', ...(two && n === '1' ? ['Two tins? Bake both at once and skip loaf 2'] : [])] });
+        add('open' + n, x + 'Bake it uncovered', { timer: 20, do: ['Take the foil off', ...brown, 'Tip it out of the tin straight away'] });
+        return;
+      }
+      add('lid' + n, x + 'Bake with the lid on', { timer: 30, do: [
+        'With thick gloves, lift the dough into the pot by the paper',
+        'Lid on straight away', 'Bake at 230 °C'] });
+      add('open' + n, x + 'Bake with the lid off', { timer: 20, do: ['Take the lid off', ...brown] });
+    };
+    bake('1', two ? 'Loaf 1: ' : '');
+    if (two) {
+      if (!b.tin) add('heat2', 'Loaf 2: Heat the pot again', { timer: 15, do: ['Put the empty pot and lid back in the oven', 'Then turn out and cut loaf 2, straight from the fridge', 'Two pots? Bake both at once and skip loaf 2'] });
+      bake('2', 'Loaf 2: ');
+    }
+    add('cool', 'Let it cool', { timer: 90, do: ['Put it on a rack', 'Wait 1 to 2 hours before you cut it'] });
+    add('result', 'How did it turn out?', { result: true, do: ['Cut it open and pick the closest match'] });
+    // Steps added along the way sit right before the step they were added from
+    let n = 0;
+    for (const x of b.extra || []) {
+      const at = L.findIndex(s => s.id === x.at), k = x.kind === 'fold' ? ++n : 0; if (at < 0) continue;
+      L.splice(at, 0, { id: x.id, added: true, kind: x.kind, ...(x.kind === 'fold' ? { title: `Extra fold ${k}`, temp: true, timer: 30, do: [
+        'Cover it and rest 30 minutes',
+        'With wet hands, fold all four sides over', 'Stop if it starts to tear',
+        ...(k === 2 ? [`Still like batter? Fold in ${20 * b.loaves} g flour`] : []),
+        ...(k >= 3 ? ['Still not firm? Go on, and bake it in a loaf tin'] : [])] }
+        : x.kind === 'relax' ? { title: 'Let it relax', timer: 20, do: ['Cover it and leave it 20 minutes', 'Use a little more flour, then try again', 'Still slack? Cool it in the fridge for an hour'] }
+        : { title: 'Wait for the starter', timer: 60, do: ['Put the jar somewhere warm, around 25 °C', 'Look again in an hour', 'Nothing after three hours? Feed it and wait until it has doubled'] }) });
+    }
+    return L;
+  }
+  const RESULTS = [
+    ['good', 'Even holes, good height', 0, 'Same again next time'],
+    ['under', 'Dense, with a few huge holes', 10, 'Next goal: 10% higher', 'It rose too little. Also check that the starter had doubled.'],
+    ['over', 'Flat, with tiny holes all over', -10, 'Next goal: 10% lower', 'It rose too long.'],
+    ['hot', 'Big holes just under the crust', 0, 'Next time: 220 °C', 'The crust probably set too early. Keep the lid on for the full 30 minutes.']];
+  const EARLY = ['knead', 'rest2', 'sample', 'round', 'fold'], REST = ['rest1', ...EARLY, 'bulk', 'divide', 'shape'];
+  function options(s, b) {
+    const o = [], id = s.id;
+    if (id === 'ready') o.push(['wait', 'The starter isn’t ready']);
+    if (EARLY.includes(id)) o.push(['soft', 'It’s soft, sticky or tearing'], ['folded', 'I already gave it an extra fold']);
+    if (id === 'bulk') o.push(['over', 'It rose past the goal']);
+    if (id === 'divide' || id === 'shape') { if (!b.tin) o.push(['relax', 'It’s tight or sticky to handle'], ['tin', 'It won’t hold its shape']); else o.push(['untin', 'It holds its shape after all']); }
+    if (REST.includes(id) || (s.added && s.kind !== 'wait')) o.push(['cold', 'I have to stop for now']);
+    if (id === 'proof') o.push(['mode:night', 'I can’t bake it today']);
+    if (id === 'fridge') o.push(['mode:same', 'I want to bake it today']);
+    return o;
+  }
+  root.Recipe = { steps, options, RESULTS };
+})(typeof module === 'object' ? module.exports : window);
