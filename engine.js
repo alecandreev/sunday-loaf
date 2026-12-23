@@ -35,7 +35,8 @@
   const hyd = s => s && s.type === 'stiff' ? .5 : 1;
   const kit = s => {
     const hy = hyd(s), slow = hy < 1 ? 1.25 : 1, pk = (r, T, cold) => peak(r, T, cold) * slow;
-    const feedOf = (seed, r) => ({ seed, r, add: seed * r, water: Math.round(seed * r * hy), total: Math.round(seed * (1 + (1 + hy) * r)) });
+    // Never ask to keep less than 20 g: smaller amounts are hard to weigh. `exact` is for when there is no more in the jar
+    const feedOf = (seed, r, exact) => (seed = exact ? seed : Math.max(20, seed), { seed, r, add: seed * r, water: Math.round(seed * r * hy), total: Math.round(seed * (1 + (1 + hy) * r)) });
     // The same feed, but at least `min` g in all, and from no more starter than there is (`have`)
     const fit = (f, min, have) => {
       if (f.total < min) f = { ...f, ...feedOf(Math.ceil(min / (1 + (1 + hy) * f.r) / 5) * 5, f.r) };
@@ -165,7 +166,7 @@
         const f = Math.max(now, at(start, feedH)), r = pickRatio((M - f) / H, T), z = fit(feedOf(Math.ceil((need + 40) / (1 + (1 + hy) * r) / 5) * 5, r), 0, have()), ready = f + .9 * peak(z.r, T) * H;
         if (z.total >= need && ready <= late) { push('build', f, { ...z, evening: true }); mixT = Math.max(M, ready); }
       }
-      else { const seed = Math.ceil((need + 25) / (2 + hy) / 5) * 5, q = st.feed?.kind === 'start' ? fit(feedOf(seed, 1), 0, st.jar) : feedOf(low && st.jar >= 5 ? Math.min(seed, Math.round(st.jar)) : seed, 1), ready = now + .9 * peak(q.r, T) * H; if (ready <= late && q.total >= need) { push('build', now, { ...q, quick: true }); mixT = Math.max(M, ready); } }
+      else { const seed = Math.ceil((need + 25) / (2 + hy) / 5) * 5, q = st.feed?.kind === 'start' ? fit(feedOf(seed, 1), 0, st.jar) : feedOf(low && st.jar >= 5 ? Math.min(seed, Math.round(st.jar)) : seed, 1, true), ready = now + .9 * peak(q.r, T) * H; if (ready <= late && q.total >= need) { push('build', now, { ...q, quick: true }); mixT = Math.max(M, ready); } }
       if (mixT > late) { mixT = null; steps.length = 0; }
       if (mixT) mixT = Math.ceil(mixT / (.5 * H)) * .5 * H;
       if (mixT && mixT < now + .5 * H) mixT = Math.min(mixT, now);
