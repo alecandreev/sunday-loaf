@@ -66,21 +66,27 @@ function spill() {
     spots: [[128, 640, 46], [418, 800, 58], [270, 940, 34]].map(([x, y, r]) => ({ x: x + rnd(-30, 30), y: y + rnd(-60, 60), r, at: rnd(.2, 1.2), sh: shape() })),
     lid: [[128, 48, 62], [300, 30, 50], [418, 62, 60], [222, 84, 40], [496, 40, 30]].map(([x, y, r]) => ({ x: x + rnd(-14, 14), y, r, at: rnd(0, .7), sh: shape(), run: rnd(20, 70) })) };
   g.shake = SHAKE; sizeCanvas(); g.goo.style.display = g.lidIn.style.display = '';
-  for (let i = 0; i < 16; i++) fling(i / 16);
+  for (let i = 0; i < 16; i++) fling(scrollY + (i + Math.random()) / 16 * innerHeight);
+  for (let y = scrollY + innerHeight; y < g.ch - 20; y += rnd(60, 110)) fling(y); // and further down the page
 }
 function clearMess() { g.mess = null; g.bits = []; if (!finger?.held) g.shake = 0; g.goo.style.display = g.lidIn.style.display = 'none'; g.goo.style.opacity = g.lidIn.style.opacity = g.cv.style.opacity = ''; g.cv.getContext('2d').clearRect(0, 0, g.cv.width, g.cv.height); }
+// The mess lies on the page itself, so it goes on below the edge of the screen and follows when you scroll
 function sizeCanvas() {
-  const w = document.documentElement.clientWidth, h = innerHeight, q = Math.min(2, devicePixelRatio || 1);
-  g.cw = w; g.ch = h; g.cy = scrollY; g.cv.width = w * q; g.cv.height = h * q; Object.assign(g.cv.style, { width: w + 'px', height: h + 'px', top: scrollY + 'px' });
+  const w = document.documentElement.clientWidth, h = Math.ceil(Math.min(document.body.scrollHeight, scrollY + innerHeight * 3)), q = Math.min(2, devicePixelRatio || 1);
+  g.cw = w; g.ch = h; g.cv.width = w * q; g.cv.height = h * q; Object.assign(g.cv.style, { width: w + 'px', height: h + 'px', top: 0 });
   const c = g.cv.getContext('2d'); c.setTransform(q, 0, 0, q, 0, 0); g.pat = null;
-  if (tex.complete && tex.naturalWidth) { g.pat = c.createPattern(tex, 'repeat'); g.pat.setTransform(new DOMMatrix().scale(.42)); }
+  if (tex.complete && tex.naturalWidth) { // the painting mirrored in both directions, so no seams show where it repeats
+    const s = .42 * q, W = Math.round(tex.naturalWidth * s), H = Math.round(tex.naturalHeight * s), m = document.createElement('canvas'); m.width = 2 * W; m.height = 2 * H; const d = m.getContext('2d');
+    for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { d.setTransform(a, 0, 0, b, a < 0 ? 2 * W : 0, b < 0 ? 2 * H : 0); d.drawImage(tex, 0, 0, W, H); }
+    g.pat = c.createPattern(m, 'repeat'); g.pat.setTransform(new DOMMatrix().scale(1 / q));
+  }
 }
-// Throw a lump from under the lid towards a spot on the screen. "part" spreads the first burst evenly down the page.
-function fling(part) {
-  if (g.bits.length > 54) return;
-  const a = g.a * Math.PI / 180, px = g.left + g.w / 2 + g.x, py = g.topY - g.cy + g.h * .75 + g.yy, up = g.h * .63, side = rnd(-.42, .42) * g.w;
+// Throw a lump from under the lid towards a spot on the screen. Y is where on the page it lands.
+function fling(Y = scrollY + Math.random() * innerHeight) {
+  if (g.bits.length > 74) return;
+  const a = g.a * Math.PI / 180, px = g.left + g.w / 2 + g.x, py = g.topY + g.h * .75 + g.yy, up = g.h * .63, side = rnd(-.42, .42) * g.w;
   const x = px + Math.sin(a) * up + Math.cos(a) * side, y = py - Math.cos(a) * up + Math.sin(a) * side, f = rnd(.3, .62), G = 1500;
-  const X = rnd(.03, .97) * g.cw, Y = (part == null ? Math.random() : part + Math.random() / 16) * g.ch, big = Math.random();
+  const X = rnd(.03, .97) * g.cw, big = Math.random();
   g.bits.push({ x, y, vx: (X - x) / f, vy: (Y - y - G * f * f / 2) / f, G, end: g.T + f, r: big > .75 ? rnd(36, 60) : big > .35 ? rnd(16, 32) : rnd(5, 12), sh: shape(), runs: big > .35 ? Array.from({ length: big > .75 ? 3 : 1 + (Math.random() < .5) }, (_, i, a) => [(big > .75 ? [-.45, .05, .45][i] : rnd(-.4, .4)) + rnd(-.1, .1), rnd(.22, .4), rnd(.3, 2.6), rnd(.8, 2.2)]) : [], dots: Array.from({ length: 4 }, () => [rnd(0, 6.28), rnd(1.35, 2.1), rnd(.06, .17)]) });
 }
 
@@ -148,13 +154,14 @@ function paint() {
     const age = g.T - b.end;
     if (age < 0) { air.push(b); continue; }
     if (!b.hit) { b.hit = 1; b.f0 ??= 0; b.X = b.x + b.vx * b.f0; b.Y = b.y + b.vy * b.f0 + b.G * b.f0 * b.f0 / 2; }
-    const k = Math.min(1, age / .11), pop = age < .11 ? .35 + .8 * k : 1 + .15 * Math.exp(-(age - .11) / .07), r = b.r * pop;
-    let d = blob(b.X, b.Y, r, b.sh); for (const [q, w, l, tau] of b.runs) d += tongue(b.X + q * b.r, b.Y + b.r * .2, b.r * w, b.r * (.7 + l * (1 - Math.exp(-age / tau))));
-    for (const [a, q, z] of b.dots) if (b.r > 9) { const x = b.X + Math.cos(a) * r * q, y = b.Y + Math.sin(a) * r * q, z2 = r * z; d += `M${x + z2} ${y}A${z2} ${z2} 0 1 1 ${x - z2} ${y}A${z2} ${z2} 0 1 1 ${x + z2} ${y}Z`; }
-    down.push([b, r, new Path2D(d)]);
+    const fat = Math.min(6, b.r * .3), k = Math.min(1, age / .11), pop = age < .11 ? .35 + .8 * k : 1 + .15 * Math.exp(-(age - .11) / .07), r = b.r * pop;
+    let d = blob(b.X, b.Y, r - fat, b.sh), dots = ''; for (const [q, w, l, tau] of b.runs) d += tongue(b.X + q * b.r, b.Y + b.r * .2, Math.max(1.5, b.r * w - 1.5 * fat), b.r * (.7 + l * (1 - Math.exp(-age / tau))));
+    for (const [a, q, z] of b.dots) if (b.r > 9) { const x = b.X + Math.cos(a) * r * q, y = b.Y + Math.sin(a) * r * q, z2 = r * z; dots += `M${x + z2} ${y}A${z2} ${z2} 0 1 1 ${x - z2} ${y}A${z2} ${z2} 0 1 1 ${x + z2} ${y}Z`; }
+    down.push([b, r, new Path2D(d), new Path2D(dots), 2 * fat]);
   }
   // all outlines first and all dough on top, so puddles that touch become one
-  c.fillStyle = g.pat || '#ecd7a3'; c.strokeStyle = INK; c.lineWidth = 4; for (const x of down) c.stroke(x[2]); for (const x of down) c.fill(x[2]);
+  c.fillStyle = g.pat || '#ecd7a3'; c.strokeStyle = INK; for (const x of down) { c.lineWidth = 4 + x[4]; c.stroke(x[2]); c.lineWidth = 4; c.stroke(x[3]); }
+  c.strokeStyle = c.fillStyle; for (const x of down) { c.lineWidth = x[4]; c.stroke(x[2]); c.fill(x[2]); c.fill(x[3]); }
   c.strokeStyle = '#fffdf4b8'; c.lineCap = 'round'; for (const [b, r] of down) { c.lineWidth = Math.max(1.5, b.r * .1); c.beginPath(); c.arc(b.X, b.Y, r * .55, 3.5, 4.4); c.stroke(); }
   for (const b of air) {
     b.f0 ??= b.end - g.T; const k = b.f0 - b.end + g.T, r = Math.max(4, b.r * .42), F = new Path2D(blob(0, 0, r, b.sh));
@@ -183,6 +190,7 @@ const lift = e => {
   if (e.pointerId !== finger?.id) return; const f = finger; finger = null; clearTimeout(f.timer); document.documentElement.classList.remove('grab');
   if (g && e.type === 'pointerup' && f.far < 9 && performance.now() - f.t < 450) tap();
 };
+addEventListener('resize', () => { if (g?.mess && g.cw !== document.documentElement.clientWidth) clearMess(); });
 document.addEventListener('pointerup', lift); document.addEventListener('pointercancel', lift);
 window.jarPlay = { arm: () => arm(), tick: dt => g && tick(dt), get state() { return g; }, get finger() { return finger; } };
 }
