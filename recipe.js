@@ -115,6 +115,8 @@
     }
     add('cool', 'Let it cool', { timer: 90, do: ['Put it on a rack', 'Wait 1 to 2 hours before you cut it'] });
     add('result', 'How did it turn out?', { result: true, do: ['Cut it open and pick the closest match'] });
+    // A loaf saved in the fridge starts at the oven: everything before that is done
+    if (b.kept) L.splice(0, L.findIndex(s => s.id === 'heat'));
     // Steps added along the way sit right before the step they were added from
     let n = 0;
     for (const x of b.extra || []) {
@@ -135,6 +137,7 @@
     ['over', 'Flat, with tiny holes all over', -10, 'Next goal: 10% lower', 'It rose too long.'],
     ['hot', 'Big holes just under the crust', 0, 'Next time: 220 °C', 'The crust probably set too early. Keep the lid on for the full 30 minutes.']];
   const EARLY = ['knead', 'rest2', 'sample', 'round', 'fold'], REST = ['rest1', ...EARLY, 'bulk', 'divide', 'shape'];
+  const SPLIT = ['proof', 'score', 'lid1', 'open1', 'heat2'];
   function options(s, b) {
     const o = [], id = s.id;
     if (id === 'ready') o.push(['wait', 'The starter isn’t ready']);
@@ -144,6 +147,7 @@
     if (REST.includes(id) || (s.added && s.kind !== 'wait')) o.push(['cold', 'I have to stop for now']);
     if (id === 'proof') o.push(['mode:night', b.eve ? 'I’ll bake it later' : 'I can’t bake it today']);
     if (id === 'fridge') o.push(['mode:same', b.eve ? 'Bake it without the fridge' : 'I want to bake it today']);
+    if (SPLIT.includes(id) && b.loaves === 2) o.push(['save', id === 'heat2' ? 'I’ll bake loaf 2 another day' : 'Save loaf 2 for another day']);
     return o;
   }
   root.Recipe = { steps, options, RESULTS };

@@ -92,17 +92,18 @@
     let foldAt = last ? last + wait * H : null, tight = false;
     if (foldAt && risen && foldAt > risen - .75 * H) { tight = true; foldAt = Math.max(last + .5 * H, risen - .75 * H); }
     const noFold = !!(risen && Math.max(now, foldAt || 0) > risen - .5 * H);
-    const shaped = d.shape || null, over = b.over ? .5 : 1, from = Math.max(4, (8 - C) * over), to = Math.max(from + 4, Math.max(12, 24 - C) * over);
+    const shaped = d.shape || null, over = b.over ? .5 : 1, from = Math.max(4, (8 - C) * over), to = Math.max(from + 4, Math.max(12, 24 - C) * over) * (b.kept ? 2 : 1); // a saved loaf may wait up to two days
     const warmAt = read && read.T < 22 && risen > now ? risenAt(b, m0, now, 25) : null;
     return { read, warmAt: warmAt && risen - warmAt > H ? warmAt : null, m0, need, risen, leftH, folds: x.length, foldAt, tight, noFold, coldH: C, shaped, from, to, bakeFrom: shaped && shaped + from * H, bakeTo: shaped && shaped + to * H, late: !!(risen && now > risen + 1.5 * H) };
   }
-  function amounts({ loaves, kitchenT, flour, starter, type, eve }) {
+  // wet: grams of water per loaf more or less than the standard, set by the baker
+  function amounts({ loaves, kitchenT, flour, starter, type, eve, wet }) {
     const F = 400, st = starter || F * starterPct(kitchenT, eve) / 100, pct = Math.round(st / F * 1000) / 10;
     // The video's percentages assume a stiff starter (1 part water, 2 parts flour).
     // Match the same total wetness with the starter at hand.
     const hy = hyd({ type }), sf = st / (1 + hy), sw = st - sf;
     const total = (F * FLOUR[flour] / 100 + st / 3) / (F + st * 2 / 3);
-    const water = Math.round((total * (F + sf) - sw) / 5) * 5;
+    const water = Math.round((total * (F + sf) - sw) / 5) * 5 + (wet || 0);
     const w = water * loaves, f = F * loaves, s = st * loaves;
     const cp = .42 * f + (hy < 1 ? .61 : .7) * s;
     let tw = (24 * (w + cp) - kitchenT * cp) / w; if (tw > 24) tw += 1;
@@ -127,7 +128,7 @@
   }
 
   // Starter already logged as used shortly before a bake was started: the same dough, so it must not count twice
-  const usedBefore = (events, start, skip) => events.filter(e => e.kind === 'used' && e.id !== skip && e.t <= start && start - e.t < 12 * H).sort((a, b) => b.t - a.t)[0] || null;
+  const usedBefore = (events, start, skip) => events.filter(e => e.kind === 'used' && !(skip || []).includes(e.id) && e.t <= start && start - e.t < 12 * H).sort((a, b) => b.t - a.t)[0] || null;
 
   // The weekdays bread is baked on, 0 = Sunday. Every day only works from the counter.
   const bakeDays = s => s.days?.length && !(s.days.length === 7 && s.stay === 'fridge') ? s.days : [0];
