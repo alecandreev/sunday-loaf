@@ -5,7 +5,7 @@
 const INK = '#6b4a22', HOLD = 180, NS = 'http://www.w3.org/2000/svg';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), rnd = (a, b) => a + Math.random() * (b - a), n1 = v => v.toFixed(1), mixv = (a, b, t) => a + (b - a) * t, soft = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 // name: width, height of each picture in the units of the 320 x 300 scene
-const PIC = { bowl: [286, 202], flour: [312, 164], shaggy: [266, 186], ball: [250, 186], puffy: [288, 200], towel: [306, 236], basket: [302, 232], glass: [174, 236], raw: [278, 204], pot: [322, 212], lid: [276, 148], loaf: [278, 214], half: [274, 200], tin: [298, 216], tinloaf: [268, 220], rack: [306, 134] };
+const PIC = { bowl: [286, 202], flour: [312, 164], shaggy: [266, 186], ball: [250, 186], puffy: [288, 200], towel: [306, 236], basket: [302, 232], glass: [174, 236], raw: [278, 204], pot: [322, 212], lid: [276, 148], loaf: [278, 214], half: [274, 200], tin: [298, 216], tinloaf: [268, 220], rack: [306, 134], fold0: [300, 260], fold1: [300, 260], fold2: [300, 260], fold3: [300, 260], fold4: [300, 286], fold5: [300, 286], fold6: [300, 286], fold7: [300, 286] };
 // A picture standing on (x, y), k = its size
 const pic = (name, x, y, k = 1, at = '') => { const [w, h] = PIC[name]; return `<image href="art/${name}.webp" x="${n1(x - w * k / 2)}" y="${n1(y - h * k)}" width="${n1(w * k)}" height="${n1(h * k)}" ${at}/>`; };
 const g = (id, body, at = '') => `<g data-g="${id}" ${at}>${body}</g>`;
@@ -63,14 +63,28 @@ const SCENE = {
     hit() { A.v.go = A.T; bubbles(160, 178, 2, 30); }, frame() { const t = A.T - (A.v.go ?? -9), p = t < 1.3 ? soft(t / 1.3) : 1 - soft((t - 2.1) / 1.2), y = -46 * p + 7 * A.q * 10; if (t > 1.3 && A.v.go && !A.v.pop) { A.v.pop = 1; bubbles(160, 146, 3, 34); } if (t < 1.3) A.v.pop = 0; put('l', `translate(0 ${n1(y + 46)})`); put('e', `translate(${n1(-4.5 * p + 0)} ${n1(y)}) scale(${(1 + .028 * p).toFixed(3)} 1)`); }, rest: () => A.T - (A.v.go ?? -9) > 3.4 },
   // Rounding: drag it round, the skin gets tight
   round: { art: () => g('d', pic('ball', 160, 276, .98)), hit(x) { A.vk += (x < 160 ? 1 : -1) * 150; A.v.t = 1; boing(2.6); dust(160, 270, 4); }, move(d) { A.v.t = Math.min(1, (A.v.t || 0) + d / 260); }, frame(dt) { if (!finger) A.v.t = (A.v.t || 0) * Math.exp(-dt * .7); const t = A.v.t || 0; dough('d', 160, 276, { sx: 1 - .11 * t, sy: 1 + .13 * t }); }, rest: () => (A.v.t || 0) < .01 },
-  // Folding: each tap folds the side you touch over the rest. Then it slowly relaxes again
-  fold: { art: () => g('d', g('m', pic('ball', 160, 276, 1.02)) + g('f', pic('ball', 160, 276, 1.02), 'opacity="0"')),
-    hit(x, y) { const v = A.v; v.n = Math.min(4, (v.n || 0) + 1); v.at = A.T; v.s = Math.abs(x - 160) > 34 ? (x < 160 ? 'l' : 'r') : 'u'; A.after(.4, () => { boing(-3.6); dust(160, 255, 4); }); },
-    frame(dt) { const v = A.v, t = A.T - (v.at ?? -9); if (t > 3) v.n = (v.n || 0) * Math.exp(-dt * .9); v.h = mixv(v.h ?? 0, v.n || 0, 1 - Math.exp(-dt * 7)); dough('d', 160, 276, { sx: 1.1 - .07 * v.h, sy: .8 + .07 * v.h });
-      const c = Math.cos(Math.PI * soft(t / .42)), lift = 1 - c * c, give = t < .42 ? soft(t / .3) : 1 - soft((t - .42) / .35); see('f', v.s ? Math.min(t / .07, 1 - (t - .42) / .22) : 0);
-      const at = (id, x, y, a, b) => put(id, `translate(${n1(x)} ${n1(y)}) scale(${a.toFixed(3)} ${b.toFixed(3)}) translate(-160 -181)`), wide = .08 + .36 * Math.abs(c);
-      if (v.s === 'u') { at('m', 160, 181 + 19 * give, 1, 1 - .2 * give); at('f', 160, 172 - 40 * c - 26 * lift, .86, wide * 1.15); }
-      else { const d = v.s === 'r' ? 1 : -1; at('m', 160 - d * 24 * give, 181, 1 - .19 * give, 1); at('f', 160 + d * (26 + 42 * c), 181 - 20 * lift, wide, .84); } }, rest: () => (A.v.n || 0) < .01 && A.v.h < .02 },
+  // Folding, drawn picture by picture: the side you touch is pulled up, bends over and lands on top. Four folds make a tight parcel, then it slowly relaxes.
+  // Pull the edge up yourself and it folds when you let go. fold0 flat, 1-3 the first fold, 4-6 the next ones, 7 the finished parcel
+  fold: { art: () => g('d', [0, 1, 2, 3, 4, 5, 6, 7].map(i => g('f' + i, pic('fold' + i, 160, 280, .92))).join('')),
+    begin(x) { const v = A.v; v.n = v.n >= 4 ? 1 : (v.n || 0) + 1; v.side = x < 160 ? -1 : 1; v.idle = 0; v.flat = 0; },
+    hit(x) { this.begin(x); A.v.t = 0; A.v.go = 1; },
+    frame(dt) {
+      const v = A.v, F = finger?.held ? finger : null, UP = .26, OVER = .2;
+      if (F && !F.fold && F.dy < -14) { F.fold = v.pull = 1; this.begin((F.sx - F.l) * F.k); v.go = 0; }
+      if (v.pull && !F) { v.pull = 0; v.go = 1; v.t = UP; }
+      if (v.go) { v.t += dt; if (v.t >= UP + OVER) { v.go = 0; boing(-4.6); dust(160 - v.side * 30, 272, 5); } }
+      const n = v.n || 0, one = n === 1, busy = v.go || v.pull; let f, sx = 1, sy = 1, lean = 0;
+      if (busy && (v.pull || v.t < UP)) { const p = v.pull ? clamp(-F.dy / 110, .15, 1) : 1 - (1 - v.t / UP) ** 3; f = one ? 1 : 4; sy = (one ? .62 : .72) + (one ? .44 : .32) * p; sx = 1.05 - .07 * p; lean = 7 * (1 - p); }
+      else if (busy) { const p = (v.t - UP) / OVER; f = one ? 2 : 5; sy = 1.06 - .14 * p * p; lean = 9 * (.35 - p); }
+      else { f = [0, 3, 6, 6, 7][n];
+        if (n && !finger) v.idle = (v.idle || 0) + dt; else v.idle = 0;
+        if (v.idle > 3) { const p = soft((v.idle - 3) / 1.6), low = [1, .86, .78, .78, .78][n]; sy = mixv(1, low, p); sx = mixv(1, 1.06, p); if (p >= 1) { v.n = 0; v.idle = 0; v.flat = 1; f = 0; } }
+        if (!v.n && v.flat > 0) { v.flat = Math.max(0, v.flat - dt / .5); sy = 1 + .05 * soft(v.flat); sx = 1 - .02 * soft(v.flat); } }
+      // hidden pictures stay just barely painted, so the phone has them ready and nothing blinks
+      for (let i = 0; i < 8; i++) el('f' + i).setAttribute('opacity', i === f ? 1 : .002);
+      const q = clamp(busy ? 0 : A.q, -.3, .3), k = busy ? 0 : A.k * .5; v.f = f;
+      put('d', `translate(160 ${n1(280 + A.hop)}) scale(${((v.side || 1) * sx * (1 + q) ** -.6).toFixed(3)} ${(sy * (1 + q)).toFixed(3)}) skewX(${n1(lean - k * (v.side || 1))}) translate(-160 -280)`);
+    }, rest: () => !A.v.n && !A.v.go && !A.v.pull && !(A.v.flat > 0) },
   // Rising: as tall as the dough should be by now. Wobbles more the further it is
   bulk: { art: () => bowl(g('d', g('a', pic('ball', 160, 204, .84)) + g('b', pic('puffy', 160, 206, .85)))), hit(x) { const p = A.p; A.vk += (x < 160 ? 1 : -1) * (90 + 90 * p); boing(-3 - 3 * p); bubbles(160, 140 - 38 * p, 1 + Math.round(2 * p), 56); }, frame() { const p = A.p; see('b', (p - .15) * 5); see('a', 1 - (p - .3) * 6); held('d', 206, BOWL, 123, { sx: .84 + .15 * p, sy: .7 + .3 * p }); }, loose: 1 },
   // Cutting in two: tap and it comes apart, tap again and it is whole
