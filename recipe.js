@@ -10,7 +10,7 @@
 
     // Each line is short and complete. No "?" here: that is only for the messages about times.
     add('ready', 'Check the starter', { do: [
-      'It has doubled and is full of bubbles', 'Not there yet? Wait an hour',
+      a.stiff ? 'It has doubled and feels airy inside' : 'It has doubled and is full of bubbles', 'Not there yet? Wait an hour',
       `You have ${g(a.starter)}, plus 25 g to keep`] });
 
     add('weigh', 'Weigh everything', { amounts: true, do: [
@@ -18,7 +18,7 @@
       `Keep ${g(a.hold)} of the water aside`] });
 
     add('mix', 'Mix by hand', { vid: 558, time: two ? 'About 4 minutes' : 'About 2 minutes', do: [
-      'Stir starter, salt and water',
+      a.stiff ? 'Break the starter up in the water, then add the salt' : 'Stir starter, salt and water',
       'Add the flour',
       'Squeeze until no dry flour is left',
       'Only if it feels stiff: add the water you kept aside'] });
