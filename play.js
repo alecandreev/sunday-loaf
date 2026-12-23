@@ -8,7 +8,9 @@ const real = () => document.querySelector('#app .jar'), clamp = (v, a, b) => Mat
 const ease = t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2, rnd = (a, b) => a + Math.random() * (b - a);
 const tex = new Image(); tex.src = 'dough.webp';
 // 0-4 higher and higher, 5 8 9 sloshing (full, low, half full), 6 11 fallen, 10 starting to fall, 12 pressing on the lid, 13-15 boiling over
-const PICS = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15], SLOSH = [8, 9, 9, 5, 5, 5, 9]; let ahead = 0;
+const PICS = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15], SLOSH = [8, 9, 9, 5, 5, 5, 9]; let ahead = '';
+// From the fridge the glass is misted over, with its own drawings, until it boils over
+const src = (i, cold) => `art/${cold && i < 12 ? 'chill' : 'jar'}${i}.webp`;
 let g = null, finger = null; // g: the running show; finger: what is pressed right now
 
 // A soft, lumpy puddle, as path text
@@ -29,15 +31,19 @@ function tongue(x, y, w, len) {
 function start() {
   const o = real(); if (!o) return null;
   const stage = document.createElement('div'); stage.id = 'play'; stage.innerHTML = '<canvas></canvas>';
-  const j = o.cloneNode(true), f0 = +o.dataset.f; j.removeAttribute('role'); j.setAttribute('aria-hidden', 'true'); j.querySelector('image').remove();
-  const film = PICS.map(i => { const e = document.createElementNS(NS, 'image'); for (const [k, v] of [['href', `art/jar${i}.webp`], ['width', 252], ['height', 348], ['opacity', i === f0 ? 1 : .002]]) e.setAttribute(k, v); e.i = i; j.insertBefore(e, j.querySelector('.deco')); return e; });
+  const cold = o.classList.contains('cold'), j = o.cloneNode(true), f0 = +o.dataset.f; j.removeAttribute('role'); j.setAttribute('aria-hidden', 'true'); j.querySelector('image').remove();
+  const film = PICS.map(i => { const e = document.createElementNS(NS, 'image'); for (const [k, v] of [['href', src(i, cold)], ['width', 252], ['height', 348], ['opacity', i === f0 ? 1 : .002]]) e.setAttribute(k, v); e.i = i; j.insertBefore(e, j.querySelector('.deco')); return e; });
   stage.append(j); document.body.append(stage); arm(j);
-  g = { T: 0, stage, j, film, deco: j.querySelector('.deco'), cv: stage.firstChild, f0, f: f0, flip: 1, x: 0, yy: 0, vx: 0, vy: 0, a: 0, va: 0, s: 0, vs: 0, shake: 0, speed: 0, taps: [], fall: null, mess: null, bits: [], hid: false };
+  g = { T: 0, cold, stage, j, film, deco: j.querySelector('.deco'), cv: stage.firstChild, f0, f: f0, flip: 1, x: 0, yy: 0, vx: 0, vy: 0, a: 0, va: 0, s: 0, vs: 0, shake: 0, speed: 0, taps: [], fall: null, mess: null, bits: [], hid: false };
   place(); draw(); loop();
   return g;
 }
 const stop = () => { if (!g) return; g.stage.remove(); g = null; document.documentElement.classList.remove('playing'); };
-const show = () => { if (g && !g.hid) { g.hid = true; document.documentElement.classList.add('playing'); } };
+// The copy takes over only when its picture is there, so nothing blinks
+const show = () => {
+  if (!g || g.hid) return; g.hid = true; const me = g, on = () => { if (g !== me || me.on) return; me.on = 1; me.stage.style.opacity = ''; document.documentElement.classList.add('playing'); }, e = me.film.find(e => e.i === me.f0);
+  me.stage.style.opacity = 0; const im = new Image(); im.src = src(me.f0, me.cold); im.decode ? im.decode().then(on, on) : on(); setTimeout(on, 250);
+};
 function place() {
   const r = real().getBoundingClientRect(); g.w = r.width; g.h = r.height; g.left = r.left + scrollX; g.topY = r.top + scrollY;
   Object.assign(g.j.style, { left: g.left + 'px', top: g.topY + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -48,7 +54,7 @@ const loop = () => { cancelAnimationFrame(raf); last = 0; const f = t => { if (!
 function tap() {
   show(); const d = Math.random() < .5 ? -1 : 1, n = g.T;
   g.taps = [...g.taps.filter(t => n - t < 1.6), n]; const k = 1 + .35 * (g.taps.length - 1);
-  g.va += d * 125 * k; g.vs += d * 420 * k;
+  g.va += d * 360 * k; g.vy -= 90 * k; // the jar rocks; the dough keeps its height, or a small tap looks like a glitch
   if (g.taps.length >= 3 && !g.fall && !g.mess) { g.taps = []; g.fall = { t: g.T }; g.s = g.vs = 0; g.va += d * 90; }
 }
 function spill() {
@@ -87,7 +93,7 @@ function tick(dt) {
   for (let i = 0; i < N; i++) {
     const k = held ? 1100 : 420, c = held ? 44 : 25, ax = k * (tx - g.x) - c * g.vx, ay = k * (ty - g.yy) - c * g.vy;
     g.vx += ax * h; g.vy += ay * h; g.x += g.vx * h; g.yy += g.vy * h;
-    const lean = held ? clamp(g.vx * .024, -26, 26) : 0; g.va += ((held ? 320 : 900) * (lean - g.a) - (held ? 15 : 17) * g.va) * h; g.a += g.va * h;
+    const lean = held ? clamp(g.vx * .024, -26, 26) : 0; g.va += ((held ? 320 : 900) * (lean - g.a) - (held ? 15 : 10) * g.va) * h; g.a += g.va * h;
     g.vs += (-190 * g.s - 5.5 * g.vs - ax * .5) * h; g.s = clamp(g.s + g.vs * h, -95, 95);
   }
   g.speed = mixv(g.speed, Math.hypot(g.vx, g.vy), 1 - Math.exp(-dt / .18));
@@ -106,14 +112,14 @@ function tick(dt) {
 
 // Which drawing the jar shows right now
 function look() {
-  const { T, f0 } = g, M = g.mess, p = g.shake / SHAKE, beat = Math.floor(T / .11) % 2, wave = Math.abs(g.s) > 16;
+  const { T, f0 } = g, M = g.mess, p = g.shake / SHAKE, beat = Math.floor(T / .11) % 2, wave = g.held && Math.abs(g.s) > 16;
   if (M && !M.fade) { const t = T - M.t; return t < .14 ? 13 : t < .34 ? 14 : 15; }
   if (g.fall) { const t = T - g.fall.t; if (t < .13) return 10; if (t < .28) return 6; if (t < DOWN) return 11; const top = f0 < 5 ? f0 : f0 === 10 ? 2 : 0, q = (t - DOWN) / GROW; return Math.min(top, Math.floor(q * (top + 1))); }
   if (p > .9) return beat ? 13 : 12; if (p > .66) return wave ? 5 : 12; if (p > .4) return wave ? 5 : 4; if (p > .15 && f0 < 3) return wave ? 9 : 2;
   return wave ? SLOSH[f0] ?? 9 : f0;
 }
 function draw() {
-  const i = look(), n = v => v.toFixed(1); if (Math.abs(g.s) > 16) g.flip = g.s > 0 ? 1 : -1; else if (i === f0of()) g.flip = 1;
+  const i = look(), n = v => v.toFixed(1); if (g.held && Math.abs(g.s) > 16) g.flip = g.s > 0 ? 1 : -1; else if (i === f0of()) g.flip = 1;
   if (i !== g.f) { g.f = i; for (const e of g.film) e.setAttribute('opacity', e.i === i ? 1 : .002); g.deco.style.visibility = i === 15 ? 'hidden' : ''; }
   const m = g.flip < 0 ? 'translate(252 0) scale(-1 1)' : ''; if (m !== g.m) { g.m = m; for (const e of g.film) e.setAttribute('transform', m); }
   const M = g.mess, rattle = M && !M.fade ? M.on * 1.6 : g.shake > SHAKE * .66 ? 1 : 0;
@@ -149,9 +155,9 @@ function arm(el) {
   // a quick swipe still scrolls the page; once the jar is picked up, the page stays still
   el.addEventListener('touchmove', e => { if (finger?.held && e.cancelable) e.preventDefault(); }, { passive: false });
   el.addEventListener('contextmenu', e => e.preventDefault());
-  if (!ahead) { ahead = 1; setTimeout(() => PICS.forEach(i => { new Image().src = `art/jar${i}.webp`; }), 1200); } // the other drawings, ready before the first tap
+  const cold = el.classList.contains('cold'); if (ahead !== 'x' + cold) { ahead = 'x' + cold; setTimeout(() => PICS.forEach(i => { new Image().src = src(i, cold); }), 1200); } // the other drawings, ready before the first tap
 }
-const pick = () => { if (finger && !finger.held && (g || start())) { show(); finger.held = true; finger.x0 = finger.x - g.x; finger.y0 = finger.y - g.yy; document.documentElement.classList.add('grab'); } };
+const pick = () => { if (finger && !finger.held && (g || start())) { show(); finger.held = true; g.held = 1; finger.x0 = finger.x - g.x; finger.y0 = finger.y - g.yy; document.documentElement.classList.add('grab'); } };
 document.addEventListener('pointerdown', e => {
   if (finger || e.button || !e.target.closest?.('.jar') || !(g || start())) return;
   finger = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, mouse: e.pointerType === 'mouse', far: 0, t: performance.now() }; finger.timer = setTimeout(pick, HOLD * 1000);

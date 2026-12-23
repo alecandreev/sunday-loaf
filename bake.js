@@ -7,7 +7,7 @@
 const HOLD = 200, SLIP = 14, TAP = 650; // ms before a press counts as holding, px a finger may slip and ms it may take and still be a tap
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), n1 = v => v.toFixed(1), mixv = (a, b, t) => a + (b - a) * t, soft = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 // Drawn sets: how far the picture reaches left, right, up and down from the point it stands on, and its size in the 320 x 300 scene
-const SET = { glass: [104, 104, 280, 4, 1], towel: [166, 166, 320, 42, .92], mix: [138, 142, 212, 4, 1.05], knead: [138, 142, 280, 4, 1.05], weigh: [132, 118, 358, 4, .81], shape: [148, 148, 222, 6, 1], score: [168, 168, 318, 4, .93], pot: [156, 156, 290, 4, .99], slice: [166, 156, 222, 46, 1], cool: [156, 158, 300, 4, .98], bulk: [138, 138, 242, 4, 1.05], divide: [150, 152, 262, 8, 1], jar: [126, 126, 336, 12, .88], heat: [166, 162, 288, 14, .98], cold: [150, 150, 284, 14, .98], fold: [152, 152, 274, 4, .97], pull: [152, 152, 190, 46, .98], round: [152, 152, 200, 6, 1.05], puff: [146, 146, 146, 146, .8], steam: [100, 100, 288, 8, .5] };
+const SET = { glass: [104, 104, 280, 4, 1], towel: [166, 166, 320, 42, .92], mix: [138, 142, 212, 4, 1.05], knead: [138, 142, 280, 4, 1.05], weigh: [132, 118, 358, 4, .81], shape: [148, 148, 222, 6, 1], score: [168, 168, 318, 4, .93], pot: [156, 156, 290, 4, .99], slice: [166, 156, 222, 46, 1], cool: [156, 158, 300, 4, .98], bulk: [138, 138, 242, 4, 1.05], divide: [150, 152, 262, 8, 1], jar: [126, 126, 336, 12, .88], heat: [166, 162, 288, 14, .98], cold: [150, 150, 284, 14, .98], fold: [152, 152, 274, 4, .97], sleep: [160, 160, 300, 8, .92], pull: [152, 152, 190, 46, .98], round: [152, 152, 200, 6, 1.05], puff: [146, 146, 146, 146, .8], steam: [100, 100, 288, 8, .5] };
 const PIC = { half: [274, 200], tin: [298, 216], tinloaf: [268, 220], rack: [306, 134] };
 const pic = (name, x, y, k = 1) => { const [w, h] = PIC[name]; return `<image href="art/${name}.webp" x="${n1(x - w * k / 2)}" y="${n1(y - h * k)}" width="${n1(w * k)}" height="${n1(h * k)}"/>`; };
 const g = (id, body, at = '') => `<g data-g="${id}" ${at}>${body}</g>`;
@@ -80,8 +80,8 @@ const SCENE = {
   // Rounding: drag it round, the skin gets tight
   round: { art: () => film('round', range(4), 282, 146) + fx('puff'), first: 0, hit(x) { const n = A.v.n = Math.min(2, (A.v.n || 0) + 1); A.side = x < 160 ? -1 : 1; play([1, .17], [2, .17], [n > 1 ? 3 : 2, 0, () => { boing(2.4); puff(160 + A.side * 70, 262, .5); }]); },
     frame() { const v = A.v, F = finger?.held ? finger : null; if (F && Math.abs(F.dx) > 30) { F.used = v.on = 1; A.side = F.dx < 0 ? 1 : -1; rest(1); } else if (!F && v.on) { v.on = 0; v.n = 2; play([2, .16], [3, 0, () => boing(3)]); } dough(282, { amt: .7 }); } },
-  // Four folds make a tight parcel. Left alone for a while it relaxes again
-  fold: { art: () => film('fold', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12], 284, 140) + fx('puff'), ...folding(284, 0, [[1, 2, 3], [4, 5, 6], [4, 5, 8], [9, 10, [[12, .1], [7]]]], { again: 1, relax: 1 }) },
+  // Three folds make a tight parcel. Left alone for a while it relaxes again
+  fold: { art: () => film('fold', [0, 1, 2, 3, 4, 5, 6, 7, 12], 284, 140) + fx('puff'), ...folding(284, 0, [[1, 2, 3], [4, 5, 6], [4, 5, [[12, .1], [7]]]], { again: 1, relax: 1 }) },
   // Rising: as tall as the dough should be by now. Far along, big bubbles swell and pop
   bulk: { art: () => film('bulk', range(8), 290, 142), at: () => Math.round(5 * A.p), get first() { return this.at(); }, hit(x) { tip(x); const i = this.at(); boing(1.4); i > 3 ? play([6, .3], [7, .5], [i]) : play([i + 1, .14], [i]); }, frame() { if (!A.seq) show(this.at()); solid(290); } },
   // Cut in two, then two balls
@@ -92,6 +92,12 @@ const SCENE = {
   poke: { art: tin => tin ? still('tin', 160, 292) : film('shape', [6, 7], 292, 146), first: 6, hit(x) { tip(x); boing(-1.6); if (A.film.length) play([7, 2.6], [6]); }, frame() { solid(292); } },
   // Cold: frost, snow and shivering
   cold: { art: k => k === 'tin' ? still('tin', 160, 292) : film('cold', k === 'bowl' ? [4, 5, 6, 7] : range(4), 290, 146), get first() { return A.own.endsWith('bowl') ? 4 : 0; }, hit() { A.v.at = A.T; const b = this.first; if (A.film.length) play([b + 1, .16], [b + 2, .3], [b + 3, .3], [b + 2, .3], [b + 3, .3], [b + 1, .8], [b]); }, frame() { const t = A.T - (A.v.at ?? -9), z = t < 1.3 ? 1 - t / 1.3 : 0; solid(290, { dx: 4 * z * Math.sin(A.T * 74), r: 1.2 * z * Math.sin(A.T * 61) }); }, rest: () => A.T - (A.v.at ?? -9) > 1.4 },
+  // Asleep in the fridge overnight. It breathes and slowly grows. Poke it: squashed, then one grumpy eye. Poke it again and it wakes. Hold and stroke it, and it likes that
+  sleep: { art: () => film('sleep', range(8), 284, 146), first: 0, hit(x) { const v = A.v, n = v.n = (v.n || 0) + 1; v.idle = 0; v.up = 1; tip(x); boing(-3.4);
+      const back = [[5, 1.1, () => boing(1.6)], [0, 0, () => { v.up = v.n = 0; boing(-1); }]]; n % 3 === 1 ? play([2, .22], [3, 1.5, () => boing(1.4)], ...back) : n % 3 === 2 ? play([2, .2], [4, 1.3, () => { A.vh -= 150; boing(2); }], ...back) : play([2, .2], [7, 2.2, () => boing(4)], ...back); },
+    frame(dt) { const v = A.v, F = finger?.held ? finger : null; v.b = (v.b || 0) + dt;
+      if (F) { F.used = 1; v.pet = 1; rest(6); } else if (v.pet) { v.pet = 0; play([6, .7], [0, 0, () => { v.up = 0; v.b = 0; }]); v.up = 1; }
+      const quiet = !v.up && !v.pet && !A.seq, b = (1 - Math.cos(v.b * 1.5)) / 2; const big = A.p >= .5; if (quiet) show(b > .5 ? (big ? 7 : 1) : big ? 1 : 0); if (v.pet) solid(284, { r: clamp(finger ? finger.dx * .03 : 0, -5, 5) }); else dough(284, { amt: .4, sy: quiet ? 1 + .025 * b : 1 }); }, rest: () => false },
   // Heating the pot: every tap makes it hotter until the lid jumps, then it cools
   heat: { art: () => film('heat', range(8), 286, 154), first: 0, hit() { const v = A.v; if ((v.h || 0) > .85) { v.pop = .38; A.vh -= 120; } v.h = Math.min(1, (v.h || 0) + .3); v.peak = Math.max(v.peak || 0, v.h); boing(1); },
     frame(dt) { const v = A.v, h = v.h = clamp((v.h || 0) + (finger?.held ? .5 : -.13) * dt, 0, 1); v.pop = Math.max(0, (v.pop || 0) - dt); if (finger?.held) v.peak = Math.max(v.peak || 0, h); if (!h) v.peak = 0; const i = Math.floor(A.T / .13) % 4; show(!h ? 0 : v.pop ? 6 : h > .62 ? [4, 3, 5, 3][i] : h > .33 ? [2, 3, 2, 3][i] : v.peak > .4 ? 7 : 1); solid(286); }, rest: () => !A.v.h },
@@ -161,7 +167,7 @@ const lift = e => {
 document.addEventListener('pointerup', lift); document.addEventListener('pointercancel', lift);
 
 // Which scene belongs to which step
-const MAP = { ready: 'ready', weigh: 'weigh', mix: 'mix', rest1: 'rest', knead: 'knead', rest2: 'stretch', sample: 'sample', round: 'round', fold: 'fold', bulk: 'bulk', divide: 'divide', shape: 'shape', proof: 'poke', fridge: 'cold', heat: 'heat', heat2: 'heat', score: 'score', cool: 'cool', result: 'result' };
+const MAP = { ready: 'ready', weigh: 'weigh', mix: 'mix', rest1: 'rest', knead: 'knead', rest2: 'stretch', sample: 'sample', round: 'round', fold: 'fold', bulk: 'bulk', divide: 'divide', shape: 'shape', proof: 'poke', fridge: 'cold', heat: 'heat', heat2: 'heat', score: 'score', cool: 'cool', result: 'result', night: 'sleep' };
 function scene(s, b) {
   const tin = b.tin ? 'tin' : '', id = s.id, k = s.added ? { fold: 'fold', relax: 'rest', wait: 'ready' }[s.kind] : MAP[id];
   if (/^lid/.test(id)) return tin ? ['tinbake', 'raw'] : ['lid', '']; if (/^open/.test(id)) return tin ? ['tinbake', ''] : ['open', ''];
