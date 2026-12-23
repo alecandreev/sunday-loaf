@@ -187,7 +187,7 @@ function recipe() {
   const on = SLOTS.filter(k => BKS[k]), sw = on.length < 2 ? '' : `<div class="in sw"><div class="seg" role="group" aria-label="Which dough">${on.map(k => `<button data-a="slot:${k}" aria-pressed="${k === slot}">${doughName(BKS[k])}</button>`).join('')}</div></div>`;
   if (!BK) {
     const c = conf(), a = E.amounts(c), d = spot() === 'warm' ? 24 : c.kitchenT, h = E.bulkHours(d, a.pct);
-    return sw + `<div class="hero"><div class="in"><div class="top"><span>Recipe</span></div><div class="wide"><h1>${S.loaves === 2 ? 'Two loaves' : 'One loaf'} for a ${deg(c.kitchenT)} kitchen</h1>${table(a)}<p>About ${h} hours to rise, then ${S.mode === 'same' ? '1 to 3 hours more' : c.eve ? 'at least 8 hours in the fridge' : 'a night in the fridge'}</p><div class="row"><button class="go" data-a="begin">Start baking</button></div></div></div></div>
+    return sw + `<div class="hero with"><div class="in"><div class="top"><span>Recipe</span></div><div class="say"><h1>${S.loaves === 2 ? 'Two loaves' : 'One loaf'} for a ${deg(c.kitchenT)} kitchen</h1></div>${bakeArt.html()}<div class="wide">${table(a)}<p>About ${h} hours to rise, then ${S.mode === 'same' ? '1 to 3 hours more' : c.eve ? 'at least 8 hours in the fridge' : 'a night in the fridge'}</p><div class="row"><button class="go" data-a="begin">Start baking</button></div></div></div></div>
     <section><div class="in"><h2>This time</h2><div class="rows">
     <div class="set"><div><b>Loaves</b></div>${seg('loaves', [[1, '1'], [2, '2']], S.loaves)}</div>
     <div class="set"><div><b>Starter per loaf</b>${suggest(S.starter)}</div>${stepper('starter', `${perLoaf()} g`)}</div>
@@ -217,7 +217,7 @@ function recipe() {
   if (s.result) res += `<div class="pick">${Recipe.RESULTS.map(r => `<button data-a="res:${r[0]}" aria-pressed="${BK.res === r[0]}">${r[1]}</button>`).join('')}</div>${BK.res ? (r => r ? say('res-' + r[0], r[3], r[4]) : '')(Recipe.RESULTS.find(r => r[0] === BK.res)) : ''}`;
   const op = Recipe.options(s, BK), opts = op.length ? fold('odd', 'Not going to plan?', '', op.map(([k, t]) => `<button class="opt" data-a="odd:${k}">${t}</button>`).join('')) : '';
   const vid = s.vid ? `<a href="https://youtu.be/msqU-ylXWUs?t=${s.vid}">Watch how (${Math.floor(s.vid / 60)}:${String(s.vid % 60).padStart(2, '0')})</a>` : '';
-  return sw + `<div class="hero"><div class="in"><div class="top"><span>Step ${i + 1} of ${L.length}</span><span>${done[s.id] ? 'Done ' + hm(done[s.id]) : BK.loaves === 2 ? 'Two loaves' : 'One loaf'}</span></div><div class="wide"><h1>${s.title}</h1>${s.time ? `<p>${s.time}</p>` : ''}<div class="bar" aria-hidden="true">${L.map((x, j) => `<i class="${j === i ? 'c' : done[x.id] ? 'd' : ''}"></i>`).join('')}</div></div></div></div>
+  return sw + `<div class="hero with"><div class="in"><div class="top"><span>Step ${i + 1} of ${L.length}</span><span>${done[s.id] ? 'Done ' + hm(done[s.id]) : BK.loaves === 2 ? 'Two loaves' : 'One loaf'}</span></div><div class="say"><h1>${s.title}</h1>${s.time ? `<p>${s.time}</p>` : ''}</div>${bakeArt.html(s, BK, slot, risenPart(D))}<div class="wide"><div class="bar" aria-hidden="true">${L.map((x, j) => `<i class="${j === i ? 'c' : done[x.id] ? 'd' : ''}"></i>`).join('')}</div></div></div></div>
   <section class="part"><div class="in">${list(s.do)}${vid}</div></section>
   ${part('Amounts', amt)}${part(s.timer && extra.startsWith('<div class="timer">') ? 'Timer' : 'Times', extra, 'tint')}${part('Your bread', res)}
   <section class="part"><div class="in"><div class="nav2"><button data-a="back" ${i ? '' : 'disabled'}>Back</button>${s.result ? '<button class="go" data-a="finish">Finish this bake</button>' : `<button class="go" data-a="next">${done[s.id] ? 'Next step' : s.kind === 'fold' ? 'Folded, go on' : 'Done, next step'}</button>`}</div>${s.kind === 'fold' && !done[s.id] ? '<button data-a="odd:more">Folded, but still soft</button>' : ''}${s.added && !done[s.id] ? '<button class="txt" data-a="unextra">Remove this step</button>' : ''}${done[s.id] ? '<button class="txt" data-a="untick">Mark this step as not done</button>' : ''}</div></section>
@@ -225,6 +225,8 @@ function recipe() {
 }
 // The clock time a coming step is expected at. It moves with everything told along the way.
 const ahead = (x, D) => { const t = x.foldstep ? !D.noFold && D.foldAt : x.bulk ? D.risen : null; return t && t > now() ? `<span class="soft small"> ${x.bulk ? 'until' : ''} about ${when(t)}</span>` : x.chilled && BK.mode !== 'same' && D.bakeFrom ? `<span class="soft small"> from ${when(D.bakeFrom)}</span>` : ''; };
+// How far the dough should have risen by now, 0 to 1
+const risenPart = D => (BK.done || {}).bulk ? 1 : D.risen && D.m0 ? Math.min(1, Math.max(0, (now() - D.m0) / (D.risen - D.m0))) : 0;
 function foldWhen(D, tick) {
   const n = D.folds, why = [n ? 'Counted from your last extra fold.' : '', D.tight ? 'Moved forward, so it comes before the dough has finished rising.' : ''].filter(Boolean).join(' ');
   if (D.noFold) return say('fold', 'You can skip this fold', 'The dough is almost done rising, and folding now would knock the air out.');
@@ -249,7 +251,7 @@ const when0 = t => `${hm(t)}${dayDiff(t) === -1 ? ' yesterday' : dayDiff(t) ? ' 
 // The dough is paused in the fridge in the middle of the recipe
 function chilled(D, s) {
   const t = BK.cold.t, by = t + Math.max(12, 24 - D.coldH) * H, h = D.leftH == null ? null : Math.round(D.leftH * 2) / 2, before = !(BK.done || {}).bulk;
-  return `<div class="hero"><div class="in"><div class="top"><span>Paused</span><span>${BK.loaves === 2 ? 'Two loaves' : 'One loaf'}</span></div><div class="wide"><h1>The dough is in the fridge</h1><p>${now() > by ? 'It has been there a long time. Go on as soon as you can.' : `Go on before ${when(by)}.`}</p><div class="row"><button class="go" data-a="warm">I took it out</button></div></div></div></div>
+  return `<div class="hero with"><div class="in"><div class="top"><span>Paused</span><span>${BK.loaves === 2 ? 'Two loaves' : 'One loaf'}</span></div><div class="say"><h1>The dough is in the fridge</h1></div>${bakeArt.cold(s, BK, slot)}<div class="wide"><p>${now() > by ? 'It has been there a long time. Go on as soon as you can.' : `Go on before ${when(by)}.`}</p><div class="row"><button class="go" data-a="warm">I took it out</button></div></div></div></div>
   <section class="part"><div class="in">${list(['Cover it well', ...(before && BK.done?.sample ? ['Put the glass in the fridge too'] : []), !before ? 'It has risen, so shape it straight from the fridge' : h == null ? 'It rises very slowly in there' : h < .75 ? 'Probably risen enough by now, check it when you take it out' : `It needs about ${h} more hours once it is out`])}</div></section>
   ${part('Times', `<div class="set"><div><b>In the fridge since</b></div>${stepper('cold', `${dayDiff(t) ? dname(t) + ' ' : ''}${hm(t)}`)}</div><div><b>Next:</b> ${s.title}</div>`, 'tint')}`;
 }
@@ -258,6 +260,7 @@ const left = t => { const d = Math.max(0, Math.ceil((t - now()) / 1000)); return
 // Change only what is different, so nothing blinks and buttons stay the same buttons
 const keyOf = n => n.nodeName + (n.id || n.dataset?.k || '');
 function sync(a, b) {
+  if (a.dataset?.own && a.dataset.own === b.dataset?.own) { a.dataset.p = b.dataset.p; return; } // bake.js looks after what is inside
   if (a.isEqualNode(b)) { if (a.nodeName === 'INPUT') setVal(a, b); else if (a.firstElementChild) a.querySelectorAll('input').forEach((x, i) => setVal(x, b.querySelectorAll('input')[i])); return; }
   if (a.nodeType !== 1) { a.nodeValue = b.nodeValue; return; }
   for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
@@ -293,7 +296,7 @@ function render() {
   patch($('note'), note ? `<div class="in" style="padding-block:12px"><p class="warn">${esc(note)}</p></div>` : '');
   if (ready || EV.length) patch($('app'), tab === 'starter' ? starter() : recipe());
   for (const t of ['starter', 'recipe']) tab === t ? $('tab-' + t).setAttribute('aria-current', 'page') : $('tab-' + t).removeAttribute('aria-current');
-  keep(); window.jarPlay?.arm();
+  keep(); window.jarPlay?.arm(); window.bakeArt?.arm();
   if (f?.isConnected && f.id === (id || '') && f.dataset?.a === act) return;
   if (id && $(id)) $(id).focus({ preventScroll: true }); else if (act) document.querySelector(`#app [data-a="${CSS.escape(act)}"]`)?.focus({ preventScroll: true });
 }
