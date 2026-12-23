@@ -137,7 +137,7 @@ function setup() {
     + row('When did you last feed it?', 'Leave it empty if you don’t remember', `<input id="su-fed" type="datetime-local" max="${dt(now())}" value="${esc(su.fed)}" aria-label="Last fed">`))}
   ${part('Your routine', row('When do you like to feed it?', '', step('feed', clock(su.feed)))
     + row('Which days do you bake?', su.days.length === 7 && su.stay === 'fridge' ? 'Baking every day only works from the counter, so the plan will keep it there.' : '', dayPick('suday', su.days))
-    + row('When do you make the dough?', 'The day before you bake', step('morning', clock(su.morning)))
+    + row('What time do you mix the dough?', 'In the morning, so it can rise before night. You bake the next day.', step('morning', clock(su.morning)))
     + row('How many loaves at a time?', '', pick('loaves', [[1, '1'], [2, '2']], su.loaves))
     + row('How warm is your kitchen?', '', step('temp', deg(su.temp))), 'tint')}
   <section class="part"><div class="in">${suErr ? `<p class="warn" role="alert">${suErr}</p>` : ''}<button class="go" data-a="sudone">Make my plan</button></div></section>`;
@@ -169,7 +169,7 @@ function starter() {
    <div class="set"><div><b>I bake</b></div>${dayPick('day', p.daily ? DAYS.map(d => d[0]) : E.bakeDays(S))}</div>
    <div class="set"><div><b>Starter</b><br><span class="soft small">Stiff has half as much water</span></div>${seg('type', [['regular', 'Regular'], ['stiff', 'Stiff']], S.type || 'regular')}</div>
    <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.T === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.T))}</div>
-   <div class="set"><div><b>Morning</b></div>${stepper('morning', String(S.morning).padStart(2, '0') + ':00')}</div><div class="set"><div><b>Evening</b></div>${stepper('evening', S.evening + ':00')}</div>${p.daily ? '' : `<div class="set"><div><b>Usual feeding time</b></div>${stepper('feed', clock(S.feed ?? S.morning))}</div>`}`)}
+   <div class="set"><div><b>Time to mix the dough</b></div>${stepper('morning', String(S.morning).padStart(2, '0') + ':00')}</div><div class="set"><div><b>Evening</b></div>${stepper('evening', S.evening + ':00')}</div>${p.daily ? '' : `<div class="set"><div><b>Usual feeding time</b></div>${stepper('feed', clock(S.feed ?? S.morning))}</div>`}`)}
   ${fold('log', 'Diary', evs[0] ? `${evs.length > 1 ? 'What you have done, newest first' : EVT(evs[0])}` : 'Nothing yet', (evs.length ? `<ul class="tl log">${evs.slice(0, showAll ? 120 : 6).map(e => `<li><time>${dname(e.t)}<br><span class="soft small">${hm(e.t)}</span></time><div>${EVT(e)}</div><button data-a="edit:${esc(e.id)}">Edit</button></li>`).join('')}</ul>${evs.length > 6 && !showAll ? '<button data-a="all">Show older</button>' : ''}` : '<p class="soft">It fills in by itself as you feed the starter and follow the recipe.</p>') + (p.st.loc ? '<p class="soft small">The recipe adds the starter it uses. Took some for pancakes or a friend? <button class="txt" style="min-height:0;padding:0" data-a="dlg:used">Add it here</button></p>' : ''))}
   </div></section>`;
 }
