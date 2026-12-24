@@ -103,7 +103,7 @@
     const brown = ['Bake until deep brown, 15 to 25 minutes', '96 to 98 °C in the middle'];
     const bake = (n, x) => {
       if (b.tin) {
-        add('lid' + n, x + 'Bake it covered', { timer: 30, tl: 'In the oven', do: ['Cover the tin loosely with foil', 'Bake at 230 °C', ...(two && n === '1' ? ['Two tins? Bake both at once and skip bread 2'] : [])] });
+        add('lid' + n, x + 'Bake it covered', { timer: 30, tl: 'In the oven', do: ['Cover the tin loosely with foil', 'Bake at 230 °C', ...(two && n === '1' ? ['Two tins? Bake both breads at once'] : [])] });
         add('open' + n, x + 'Bake it uncovered', { timer: 20, tl: 'In the oven', do: ['Take the foil off', ...brown, 'Tip it out of the tin straight away'] });
         return;
       }
@@ -114,7 +114,7 @@
     };
     bake('1', two ? 'Bread 1: ' : '');
     if (two) {
-      if (!b.tin) add('heat2', 'Bread 2: Heat the pot again', { timer: 15, tl: 'Until the pot is hot', do: ['Put the empty pot and lid back in the oven', 'Then turn out and cut bread 2, straight from the fridge', 'Two pots? Bake both at once and skip bread 2'] });
+      if (!b.tin) add('heat2', 'Bread 2: Heat the pot again', { timer: 15, tl: 'Until the pot is hot', do: ['Put the empty pot and lid back in the oven', 'Then turn out and cut the other bread, straight from the fridge', 'Two pots? Bake both breads at once'] });
       bake('2', 'Bread 2: ');
     }
     add('cool', 'Let it cool', { timer: 90, tl: 'Cooling', do: ['Put it on a rack', 'Wait 1 to 2 hours before you cut it'] });
@@ -152,7 +152,7 @@
     if (REST.includes(id) || (s.added && s.kind !== 'wait')) o.push(['cold', 'I have to stop for now']);
     if (id === 'proof') o.push(['mode:night', b.eve ? 'I’ll bake it later' : 'I can’t bake it today']);
     if (id === 'fridge') o.push(['mode:same', b.eve ? 'Bake it without the fridge' : 'I want to bake it today']);
-    if (SPLIT.includes(id) && b.loaves === 2) o.push(['save', id === 'heat2' ? 'I’ll bake bread 2 another day' : 'Save bread 2 for another day']);
+    if (SPLIT.includes(id) && b.loaves === 2) o.push(['save', id === 'heat2' ? 'I’ll bake the other one another day' : 'Save the other bread for another day']);
     return o;
   }
   root.Recipe = { steps, options, RESULTS, span };
