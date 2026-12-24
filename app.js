@@ -195,7 +195,7 @@ function starter() {
 function starterPage() {
   const n = now(), p = E.plan(EV, S, n), a = E.activity(p.st, p.T, n, S), c = nowCard(p), tm = p.steps.filter(x => dayDiff(x.t) === 1), est = E.kitchen({ ...S, temp: null }, n);
   if (!p.st.loc) return setup();
-  const evs = EV.filter(e => e.id !== '~').map(e => e.guess && e.at ? { ...e, t: e.at } : e).sort((x, y) => y.t - x.t), td = p.daily ? p.steps.filter(x => !x.now && dayDiff(x.t) === 0) : [];
+  const evs = EV.filter(e => e.id !== '~').map(e => e.guess && e.at ? { ...e, t: e.at } : e).sort((x, y) => y.t - x.t), td = p.steps.filter((x, i) => !x.now && dayDiff(x.t) === 0 && (p.daily || i)); // the first one is already at the top
   // Skipping moves the next dough and the feeds before it. A dough already made is not touched
   const usual = S.bakeDate ? E.plan(EV, { ...S, bakeDate: null }, n) : p, off = usual.day < p.day;
   const skip = `<div class="set"><div><b>Next dough</b><br><span class="soft">${dname(p.mixAt)} at ${hm(near(p.mixAt))}</span></div><div class="row">${off ? '<button data-a="noskip">Undo</button>' : ''}<button data-a="skip">${off ? 'Skip more' : p.daily ? 'Skip a day' : 'Skip it'}</button></div></div>`;
