@@ -70,7 +70,7 @@
       `With wet hands, lay ${two ? 'one half' : 'the dough'} in. Half full is right`,
       'Smooth the top with a wet hand',
       ...(two ? ['Do the same with the second', 'Only one tin? Keep that half covered in the fridge'] : [])] });
-    else add('shape', two ? 'Shape both loaves' : 'Shape the loaf', { vid: 995, do: [
+    else add('shape', two ? 'Shape both breads' : 'Shape the bread', { vid: 995, do: [
       two ? 'Turn one piece over on a floured table, sticky side up' : 'Flour the top and tip it out, sticky side up',
       'Fold one side to the middle, then the other over it',
       'Roll it up tight from the top',
@@ -97,13 +97,13 @@
       b.mode === 'same' ? 'Dough in the freezer for the last 30 minutes' : 'Keep the dough in the fridge until the pot is hot'] });
 
     if (!b.tin) add('score', 'Turn out and cut', { vid: 1465, do: [
-      two ? 'Turn one loaf out onto baking paper' : 'Turn it out onto baking paper', ...(two ? [b.mode === 'same' ? 'Move the other from the freezer to the fridge' : 'The other stays in the fridge'] : []),
+      two ? 'Turn one bread out onto baking paper' : 'Turn it out onto baking paper', ...(two ? [b.mode === 'same' ? 'Move the other from the freezer to the fridge' : 'The other stays in the fridge'] : []),
       'Cut one long line, 1 cm deep and a little off centre, blade almost flat'] });
 
     const brown = ['Bake until deep brown, 15 to 25 minutes', '96 to 98 °C in the middle'];
     const bake = (n, x) => {
       if (b.tin) {
-        add('lid' + n, x + 'Bake it covered', { timer: 30, tl: 'In the oven', do: ['Cover the tin loosely with foil', 'Bake at 230 °C', ...(two && n === '1' ? ['Two tins? Bake both at once and skip loaf 2'] : [])] });
+        add('lid' + n, x + 'Bake it covered', { timer: 30, tl: 'In the oven', do: ['Cover the tin loosely with foil', 'Bake at 230 °C', ...(two && n === '1' ? ['Two tins? Bake both at once and skip bread 2'] : [])] });
         add('open' + n, x + 'Bake it uncovered', { timer: 20, tl: 'In the oven', do: ['Take the foil off', ...brown, 'Tip it out of the tin straight away'] });
         return;
       }
@@ -112,10 +112,10 @@
         'Lid on straight away', 'Bake at 230 °C'] });
       add('open' + n, x + 'Bake with the lid off', { timer: 20, tl: 'In the oven', do: ['Take the lid off', ...brown] });
     };
-    bake('1', two ? 'Loaf 1: ' : '');
+    bake('1', two ? 'Bread 1: ' : '');
     if (two) {
-      if (!b.tin) add('heat2', 'Loaf 2: Heat the pot again', { timer: 15, tl: 'Until the pot is hot', do: ['Put the empty pot and lid back in the oven', 'Then turn out and cut loaf 2, straight from the fridge', 'Two pots? Bake both at once and skip loaf 2'] });
-      bake('2', 'Loaf 2: ');
+      if (!b.tin) add('heat2', 'Bread 2: Heat the pot again', { timer: 15, tl: 'Until the pot is hot', do: ['Put the empty pot and lid back in the oven', 'Then turn out and cut bread 2, straight from the fridge', 'Two pots? Bake both at once and skip bread 2'] });
+      bake('2', 'Bread 2: ');
     }
     add('cool', 'Let it cool', { timer: 90, tl: 'Cooling', do: ['Put it on a rack', 'Wait 1 to 2 hours before you cut it'] });
     add('result', 'How did it turn out?', { result: true, do: ['Cut it open and pick the closest match'] });
@@ -152,7 +152,7 @@
     if (REST.includes(id) || (s.added && s.kind !== 'wait')) o.push(['cold', 'I have to stop for now']);
     if (id === 'proof') o.push(['mode:night', b.eve ? 'I’ll bake it later' : 'I can’t bake it today']);
     if (id === 'fridge') o.push(['mode:same', b.eve ? 'Bake it without the fridge' : 'I want to bake it today']);
-    if (SPLIT.includes(id) && b.loaves === 2) o.push(['save', id === 'heat2' ? 'I’ll bake loaf 2 another day' : 'Save loaf 2 for another day']);
+    if (SPLIT.includes(id) && b.loaves === 2) o.push(['save', id === 'heat2' ? 'I’ll bake bread 2 another day' : 'Save bread 2 for another day']);
     return o;
   }
   root.Recipe = { steps, options, RESULTS, span };
