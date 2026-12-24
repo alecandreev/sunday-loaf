@@ -103,13 +103,13 @@
     const brown = ['Bake until deep brown, 15 to 25 minutes', '96 to 98 °C in the middle'];
     const bake = (n, x) => {
       if (b.tin) {
-        add('lid' + n, x + 'Bake it covered', { timer: 30, tl: 'In the oven', do: ['Cover the tin loosely with foil', 'Bake at 230 °C', ...(two && n === '1' ? ['Two tins? Bake both breads at once'] : [])] });
+        add('lid' + n, x + 'Bake it covered', { timer: 30, tl: 'In the oven', do: ['Cover the tin loosely with foil', 'Bake at 230 °C', 'Keep the foil on until the middle is 85 to 90 °C', ...(two && n === '1' ? ['Two tins? Bake both breads at once'] : [])] });
         add('open' + n, x + 'Bake it uncovered', { timer: 20, tl: 'In the oven', do: ['Take the foil off', ...brown, 'Tip it out of the tin straight away'] });
         return;
       }
       add('lid' + n, x + 'Bake with the lid on', { timer: 30, tl: 'In the oven', do: [
         'With thick gloves, lift the dough into the pot by the paper',
-        'Lid on straight away', 'Bake at 230 °C'] });
+        'Lid on straight away', 'Bake at 230 °C', 'Keep the lid on until the middle is 85 to 90 °C'] });
       add('open' + n, x + 'Bake with the lid off', { timer: 20, tl: 'In the oven', do: ['Take the lid off', ...brown] });
     };
     bake('1', two ? 'Bread 1: ' : '');
