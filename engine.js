@@ -58,12 +58,12 @@
   // Mixed in the evening the dough has the whole night, about 10 to 13 hours, on the counter
   const starterPct = (K, eve) => eve ? (K > 24 ? 5 : K > 22 ? 10 : K > 20 ? 20 : K > 17.5 ? 30 : 40) : K > 22 ? 10 : 20;
   const isEve = s => s.mix === 'evening', mixHour = s => isEve(s) ? s.mixEve ?? 21 : s.morning;
-  // The big feed and the dough belong together. The hours between them are what is set, so the two can never drift apart:
-  // at least what the starter needs to rise (`lo`), at most so long that it hasn't sunk (`hi`), both from the kitchen's temperature.
+  // The only time that is chosen is when the dough is mixed. The feed before it follows by itself: around 21:00 the evening before, or 8:00 the
+  // same morning for an evening dough. Earlier or later when the kitchen's temperature asks for it: `lo` hours to rise at least, `hi` before it has sunk.
   function times(s, T) {
     const eve = isEve(s), mix = mixHour(s), m = eve ? mix : 24 + mix, [first, last] = eve ? [5, 12] : [15, 23], k = kit(s);
     const lo = Math.min(m - first, Math.max(m - last, Math.ceil(Math.max(eve ? 9 : 8, .9 * k.peak(1, T))))), hi = Math.max(lo, Math.min(14, m - first, Math.floor(1.6 * k.peak(5, T))));
-    const gap = Math.max(lo, Math.min(hi, s.gap ?? (eve ? mix - s.morning : m - s.evening)));
+    const gap = Math.max(lo, Math.min(hi, eve ? mix - 8 : m - 21));
     return { eve, mix, feed: m - gap, gap, lo, hi, first, last };
   }
   // Other times for one dough only. It is kept with the day it is normally mixed on, and forgotten by itself after that
@@ -209,7 +209,7 @@
     return Object.assign(out, { need, m0, mixAt: mixT, day: at(md, 0, 1) });
   }
   const isDaily = (st, s) => st.loc === 'counter' && s.all;
-  // Fed earlier than planned, but enough and not too long ago: that was the big feed
+  // Fed earlier than planned, but enough and not too long ago: that was the feed for the dough
   const early = (st, last, mixAt, need, pk) => st.feed?.kind === 'feed' && st.jar != null && st.jar >= need + 10 && mixAt - last <= 1.6 * pk * H;
 
   function plan(events, s, now) {
@@ -237,7 +237,7 @@
     const cap = T >= 22 ? 5 : 4;
     const settle = T >= 22 ? 1.5 : 2.5;
     // Feed after an evening dough: nobody waits up for it, so it rises overnight and goes in the fridge in the morning
-    const nap = t => { const x = t + settle * H, h = new Date(x).getHours(), m = at(t, s.morning, new Date(t).getHours() < 6 ? 0 : 1); return eve && (h >= 23 || h < 6) ? { f: feedOf(10, pickRatio((m - t) / H, T)), t: m } : { f: feedOf(25, 1), t: x }; };
+    const nap = t => { const x = t + settle * H, h = new Date(x).getHours(), m = at(t, tm.feed, new Date(t).getHours() < 6 ? 0 : 1); return eve && (h >= 23 || h < 6) ? { f: feedOf(10, pickRatio((m - t) / H, T)), t: m } : { f: feedOf(25, 1), t: x }; };
     const push = (kind, due, extra) => { const t = Math.max(due, now); steps.push({ kind, due, t, now: due <= now + .5 * H, ...extra }); return t; };
     let cur;
 
@@ -288,7 +288,7 @@
       push('feed', due, { ...f, gap: (now - lastT) / H });
       cur = { t, r: f.r, known: true };
     }
-    // No time for a separate big feed: the last one before the dough has to make enough
+    // No time for a separate feed for the dough: the last one before the dough has to make enough
     const lf = steps.filter(x => x.seed).at(-1);
     if (lf && !cur.built && lf.t === cur.t) { const k = steps.indexOf(lf); steps.splice(k, 1); const h = have(); steps.splice(k, 0, fit(lf, need + 25, h)); cur.r = steps[k].r; }
     const readyAt = cur.t + .9 * peak(cur.r, T, cur.cold) * H;
