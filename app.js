@@ -231,7 +231,8 @@ function starterPage() {
    ${E.bakeDays(S).length === 7 ? '' : group('Days without dough', `<div class="set"><div><b>Keep the starter</b></div>${seg('stay', [['counter', 'Counter'], ['fridge', 'Fridge']], S.stay)}</div>
    <div class="set"><div><b>Feed it at</b><br><span class="soft small">${S.stay === 'fridge' ? 'When it comes out of the fridge' : 'Once a day'}</span></div>${stepper('feed', clock(S.feed ?? 8))}</div>`)}
    ${group('Starter and kitchen', `<div class="set"><div><b>Starter</b><br><span class="soft small">Stiff has half as much water</span></div>${seg('type', [['regular', 'Regular'], ['stiff', 'Stiff']], S.type || 'regular')}</div>
-   <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.T === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.T))}</div>`)}`)}
+   <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.T === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.T))}</div>`)}
+   ${IPHONE ? group('Timer', `<div class="set"><div><b>Start timer in</b><br><span class="soft small">${S.clock === true ? 'Your iPhone rings' : S.clock === 'app' ? 'It won’t ring if you watch a video' : 'You choose the first time'}</span></div><div class="seg" role="group">${[['phone', 'App + iPhone', true], ['app', 'App only', 'app']].map(([k, t, v]) => `<button data-a="ring:${k}" aria-pressed="${S.clock === v}">${t}</button>`).join('')}</div></div>`) : ''}`)}
   ${fold('log', 'Diary', evs[0] ? `${evs.length > 1 ? 'What you have done, newest first' : EVT(evs[0])}` : 'Nothing yet', (evs.length ? `<ul class="tl log">${evs.slice(0, showAll ? 120 : 6).map(e => `<li><time>${dname(e.t)}<br><span class="soft small">${hm(e.t)}</span></time><div>${EVT(e)}</div><button data-a="edit:${esc(e.id)}">Edit</button></li>`).join('')}</ul>${evs.length > 6 && !showAll ? '<button data-a="all">Show older</button>' : ''}` : '<p class="soft">It fills in by itself as you feed the starter and follow the recipe.</p>') + (p.st.loc ? '<p class="soft small">The recipe adds the starter it uses. Took some for pancakes or a friend? <button class="txt" style="min-height:0;padding:0" data-a="dlg:used">Add it here</button></p>' : ''))}
   </div></section>`;
 }
@@ -316,14 +317,14 @@ function recipe() {
   if ((s.cold || s.chilled) && BK.mode !== 'same' && !(s.chilled && done[s.id])) extra += BK.loaves === 2 ? `<div class="set"><div><b>Baking only one now?</b><br><span class="soft small">The other can wait in the fridge for up to two days</span></div><button data-a="save">Save the other</button></div>` : `<div class="set"><div><b>Not baking it yet?</b></div><button data-a="save">Save for later</button></div>`;
   if (s.kind === 'fold' && D.late) extra += say('late', 'The dough has been out a long time', 'If it is soft and full of bubbles, it has risen too far, and folding won’t bring it back. Go on to shaping, or bake it in a tin.');
   const ring = s.timer || (s.foldstep && !done[s.id] && tick);
-  if (s.timer) extra += `<div class="timer">${tick ? `<div>${s.tl ? `<b>${s.tl}</b>` : ''}<div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">${ends(tick, isPhone(BK, s.id))}</span></div><button data-a="stop">Clear</button>` : `<div>${s.tl ? `<b>${s.tl}</b>` : ''}${opened.has('q-wheel') ? wheel(mins ?? s.timer) : `<button class="num len" id="len" data-a="wheel" aria-label="${mins ?? s.timer} minutes. Change it">${mins ?? s.timer} min<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></button>`}</div><button data-a="time:${s.timer}">Start timer</button>`}</div>`;
+  if (s.timer) extra += `<div class="timer">${tick ? `<div>${s.tl ? `<b>${s.tl}</b>` : ''}<div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">${ends(tick, isPhone(BK, s.id))}</span></div><button data-a="stop">Clear</button>` : `<div>${s.tl ? `<b>${s.tl}</b>` : ''}${opened.has('q-wheel') ? wheel(mins ?? s.timer) : `<button class="num len" id="len" data-a="wheel" aria-label="${mins ?? s.timer} minutes. Change it">${mins ?? s.timer} min<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></button>`}</div>${startBtn("time", s.timer, mins ?? s.timer)}`}</div>`;
   if (s.timer) extra += timerNote(s, tick);
   if (ring && !S.rang && !IPHONE) extra += trial ? `<div class="set"><div><b>Lock the phone now</b><br><span class="soft small">It rings in a moment</span></div><button data-a="notrial">Cancel</button></div>` : `<div class="set"><div><b>Try the bell with the screen off</b><br><span class="soft small">Tap, then lock the phone. It rings after 20 seconds</span></div><button data-a="trial">Try it</button></div>`;
   for (const x of running()) if (x.k === slot && x.id !== s.id && x.t > now()) extra += `<div class="timer"><div><b>${timerName(x)}</b><div class="num" data-end="${x.t}">${left(x.t)}</div><span class="soft small">${ends(x.t, x.q)}</span></div><button data-a="stop:${x.id}">Clear</button></div>`;
   if (s.result) res += `<div class="pick">${Recipe.RESULTS.map(r => `<button data-a="res:${r[0]}" aria-pressed="${BK.res === r[0]}">${r[1]}</button>`).join('')}${cloud ? `<textarea id="say-${slot}" rows="1" maxlength="600" placeholder="Or in your own words" aria-label="Your bread in your own words">${esc(BK.say)}</textarea>` : ''}</div>${BK.res ? (r => r ? say('res-' + r[0], nextRise(r), r[4]) : '')(Recipe.RESULTS.find(r => r[0] === BK.res)) : ''}`;
   const op = Recipe.options(s, BK), opts = op.length ? fold('odd', 'Not going to plan?', '', op.map(([k, t]) => `<button class="opt" data-a="odd:${k}">${t}</button>`).join('')) : '';
   const vid = s.vid ? `<a href="https://youtu.be/msqU-ylXWUs?t=${s.vid}">Watch how (${Math.floor(s.vid / 60)}:${String(s.vid % 60).padStart(2, '0')})</a>` : '';
-  return sw + `<div class="hero with"><div class="in"><div class="top"><span>${stepNo(L, i)}</span>${noteBtn()}<span>${done[s.id] ? 'Done ' + hm(done[s.id]) : BK.loaves === 2 ? 'Two breads' : 'One bread'}</span></div><div class="say"><h1>${s.title}</h1>${s.time ? `<p>${s.time}</p>` : ''}</div>${bakeArt.html(s, BK, slot, risenPart(D))}<div class="wide"><div class="bar" aria-hidden="true">${L.map((x, j) => x.sleep ? '' : `<i class="${j === i ? 'c' : done[x.id] ? 'd' : ''}${x.bake ? ' b' : ''}${x.bake && j && !L[j - 1].bake ? ' gap' : ''}"></i>`).join('')}</div></div></div></div>
+  return sw + `<div class="hero with"><div class="in"><div class="top"><span>${stepNo(L, i)}</span>${noteBtn()}<span>${done[s.id] ? 'Done ' + hm(done[s.id]) : BK.loaves === 2 ? 'Two breads' : 'One bread'}</span></div><div class="say"><h1>${s.title}</h1>${s.time ? `<p>${s.time}</p>` : ''}</div>${bakeArt.html(s, BK, slot, risenPart(D))}<div class="wide"><div class="bar" aria-hidden="true">${L.map((x, j) => x.sleep ? '' : `${x.bake && j && !L[j - 1].bake ? '<span class="cut"></span>' : ''}<i data-i="${j}" class="${j === i ? 'c' : done[x.id] ? 'd' : ''}${x.bake ? ' b' : ''}"></i>`).join('')}</div></div></div></div>
   <section class="part"><div class="in">${list(s.do)}${vid}</div></section>
   ${part('Amounts', amt)}${part(s.timer && extra.startsWith('<div class="timer">') ? 'Timer' : 'Times', extra, 'tint')}${part('Your bread', res)}
   <section class="part"><div class="in"><div class="nav2"><button data-a="back" ${i ? '' : 'disabled'}>Back</button>${s.result ? '<button class="go" data-a="finish">Finish this bake</button>' : `<button class="go" data-a="next">${done[s.id] ? 'Next step' : s.kind === 'fold' ? 'Folded, go on' : 'Done, next step'}</button>`}</div>${s.kind === 'fold' && !done[s.id] ? '<button data-a="odd:more">Folded, but still soft</button>' : ''}${s.added && !done[s.id] ? '<button class="txt" data-a="unextra">Remove this step</button>' : ''}${done[s.id] ? '<button class="txt" data-a="untick">Mark this step as not done</button>' : ''}</div></section>
@@ -339,7 +340,7 @@ function foldWhen(D, tick) {
   if (n >= 3) return say('fold', 'You can probably skip this fold', `It has had ${n} extra rounds. Only fold it if it has spread out flat.`);
   if (!D.foldAt) return say('fold', BK.eve ? 'Fold it about 45 minutes after you made it round' : 'Fold it about 2 hours after you made it round');
   if (tick) return `<div class="timer"><div><div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">${ends(tick, isPhone(BK, "fold"))}</span></div><button data-a="stop">Clear</button></div>`;
-  return D.foldAt > now() + 60e3 ? `<div class="timer"><div><div class="num">${hm(near(D.foldAt))}</div>${q('fold', 'Time for the fold', why)}</div><button data-a="until:${Math.round(D.foldAt)}">Start timer</button></div>` : say('fold', 'It has rested long enough, fold it now');
+  return D.foldAt > now() + 60e3 ? `<div class="timer"><div><div class="num">${hm(near(D.foldAt))}</div>${q('fold', 'Time for the fold', why)}</div>${startBtn("until", Math.round(D.foldAt), minsTo(D.foldAt))}</div>` : say('fold', 'It has rested long enough, fold it now');
 }
 const nightTip = D => (h => h >= 23 || h < 6)(new Date(D.risen).getHours()) ? BK.eve ? ' Too early for you? Leave the bowl somewhere cooler overnight.' : ' Too late for you? Use “I have to stop for now” below and put it in the fridge.' : '';
 // How warm the dough is inside, and what that does to the rest
@@ -421,11 +422,12 @@ const go = t => { tab = t; if (location.hash !== '#' + t) history.replaceState(n
 let mins = null; const ROW = 44, MAX = 180;
 const wheel = v => `<div class="wheel" id="wheel" tabindex="0" role="slider" aria-label="Minutes" aria-valuemin="1" aria-valuemax="${MAX}" aria-valuenow="${v}">${Array.from({ length: MAX }, (_, i) => `<div class="num">${i + 1} min</div>`).join('')}</div>`;
 const onWheel = w => Math.max(1, Math.min(MAX, Math.round(w.scrollTop / ROW) + 1));
-document.addEventListener('scroll', e => { if (e.target.id !== 'wheel') return; mins = onWheel(e.target); e.target.setAttribute('aria-valuenow', mins); }, true);
+document.addEventListener('scroll', e => { if (e.target.id !== 'wheel') return; mins = onWheel(e.target); if ($('clockgo')) $('clockgo').href = clockUrl(mins); e.target.setAttribute('aria-valuenow', mins); }, true);
 // ---------- the iPhone's own timer, through the shortcut SundayLoaf.shortcut
-// On an iPhone "App + phone" starts that one, and it rings also during a video. The countdown here runs along with the same minutes but makes no
+// On an iPhone "App + iPhone" starts that one, and it rings also during a video. The countdown here runs along with the same minutes but makes no
 // sound: bake.phone[id] is the end time the iPhone rings at. A web page can't see whether the shortcut worked, which apps are installed, or stop
-// the iPhone's timer, so "Ring here" is the way out and brings the setup back. settings.clock = set up, settings.gotApp = "Get it" was tapped.
+// the iPhone's timer, so "Ring here" is the way out and brings the setup back. settings.clock: true = App + iPhone, 'app' = App only,
+// else ask. The first choice is remembered and Settings changes it. gotApp/gotCut = "Get it"/"Add it" was tapped, so they don't come again.
 // Inside Claude only web links open, so there the link goes by timer.html on the website, which starts the shortcut
 const SITE = 'https://alecandreev.github.io/sunday-loaf/', IPHONE = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const clockUrl = m => cloud ? `${SITE}timer.html#${m}` : `shortcuts://run-shortcut?name=SundayLoaf&input=text&text=${m}`;
@@ -433,19 +435,23 @@ const minsTo = t => Math.max(1, Math.round((t - now()) / 60e3));
 const isPhone = (b, id) => !!b?.timers?.[id] && b.phone?.[id] === b.timers[id];
 const ends = (t, q) => `Ends at ${hm(t)}${q ? '<br>Your iPhone rings' : ''}`;
 const timerNote = (s, tick) => IPHONE && tick > now() && isPhone(BK, s.id) ? `<div class="set"><div><b>No timer on your iPhone?</b><br><span class="soft small">Then this app can ring instead</span></div><button data-a="here">Ring here</button></div>` : '';
-// "Start timer" on an iPhone asks which of the two. Not set up yet: "App + phone" goes by the setup first
+// The first "Start timer" on an iPhone asks which of the two. Not set up yet: "App + iPhone" goes by the setup first
+const isSet = () => S.gotApp && S.gotCut;
+const startBtn = (a, k, m) => IPHONE && S.clock === true ? `<a class="btn" id="clockgo" href="${clockUrl(m)}" data-a="${a}:${k}">Start timer</a>` : `<button data-a="${a}:${k}">Start timer</button>`;
+const SETUP = { clock: true, gotApp: true, gotCut: true };
 function openTimer(m) {
   $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>${m} min timer</h2>
-  <div class="ways"><div class="way">${S.clock ? `<a class="btn go" href="${clockUrl(m)}" data-a="time:${m}">App + phone</a>` : `<button type="button" class="go" data-a="setup:${m}">App + phone</button>`}<span class="soft small">“Shortcuts” app required.</span></div>
+  <div class="ways"><div class="way">${isSet() ? `<a class="btn go" href="${clockUrl(m)}" data-a="time:${m}">App + iPhone</a>` : `<button type="button" class="go" data-a="setup:${m}">App + iPhone</button>`}<span class="soft small">“Shortcuts” app required.</span></div>
   <div class="way"><button type="button" data-a="time:${m}:app">App only</button><span class="soft small">It won’t ring if you watch a video.</span></div></div>
+  <p class="soft small" style="text-align:center">You can change it later in Settings.</p>
   <button type="button" class="quiet" data-a="close">Cancel</button></form>`;
   draft = null; if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
 }
 function openClock(m) {
-  $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>Let your iPhone ring</h2><p class="soft">Only the first time. After this, App + phone starts right away.</p>
+  $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>Let your iPhone ring</h2><p class="soft">Only the first time. After this, Start timer is one tap.</p>
   ${S.gotApp ? '' : `<div class="set"><div><b>Get Apple’s Shortcuts app</b><br><span class="soft small">Free. Skip this if you have it</span></div><a class="btn" href="https://apps.apple.com/app/shortcuts/id915249334" data-a="got:app">Get it</a></div>`}
-  <div class="set"><div><b>Add the shortcut</b><br><span class="soft small">Open the file, then tap Add Shortcut. It can take a few seconds</span></div><a class="btn" href="${SITE}SundayLoaf.shortcut" data-a="got">Add it</a></div>
-  <div class="btns"><a class="btn go" href="${clockUrl(m)}" data-a="time:${m}">Start ${m} min timer</a><button type="button" data-a="close">Cancel</button></div></form>`;
+  ${S.gotCut ? '' : `<div class="set"><div><b>Add the shortcut</b><br><span class="soft small">Open the file, then tap Add Shortcut. It can take a few seconds</span></div><a class="btn" href="${SITE}SundayLoaf.shortcut" data-a="got:cut">Add it</a></div>`}
+  <div class="btns">${m ? `<a class="btn go" href="${clockUrl(m)}" data-a="time:${m}">Start ${m} min timer</a>` : '<button type="button" class="go" data-a="ring:done">Done</button>'}<button type="button" data-a="close">Cancel</button></div></form>`;
   draft = null; if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
 }
 // ---------- timers that ring
@@ -536,6 +542,19 @@ $('dlg').addEventListener('submit', e => {
   else log([o], k === 'feed' ? 'Feed logged' : `Logged ${o.g} g used`);
 });
 
+// ---------- the step bar: tap a piece to see that step, or slide along it. It only looks: nothing is ticked, and timers keep running
+let slide = null;
+const barAt = x => { let best = null, d = 1e9; for (const p of document.querySelectorAll('.bar [data-i]')) { const q = p.getBoundingClientRect(), e = Math.abs(x - (q.left + q.right) / 2); if (e < d) { d = e; best = +p.dataset.i; } } return best; };
+function look(x, save) {
+  const i = barAt(x); if (i == null || !BK) return;
+  if (i !== BK.i) { mins = null; for (const q of [...opened]) if (q.startsWith('q-') || q === 'odd') opened.delete(q); BK = BKS[slot] = { ...BK, i }; if (!save) render(); }
+  if (save) i !== slide.i ? saveB({ i }) : render();
+}
+document.addEventListener('pointerdown', e => { if (ready && BK && e.isPrimary && e.target.closest?.('.bar')) slide = { id: e.pointerId, x: e.clientX, i: BK.i, on: false }; });
+document.addEventListener('pointermove', e => { if (slide?.id !== e.pointerId) return; if (slide.on || Math.abs(e.clientX - slide.x) > 6) { slide.on = true; look(e.clientX); } });
+document.addEventListener('pointerup', e => { if (slide?.id !== e.pointerId) return; look(e.clientX, true); slide = null; });
+document.addEventListener('pointercancel', e => { if (slide?.id !== e.pointerId) return; const s = slide; slide = null; if (s.on && BK && BK.i !== s.i) saveB({ i: BK.i }); });
+
 // ---------- actions
 let typing = 0;
 document.addEventListener('input', e => { if (e.target.id?.startsWith('say-')) { const k = e.target.id.slice(4), v = e.target.value; clearTimeout(typing); typing = setTimeout(() => { if (k === slot && BK) saveB({ say: v }); }, 700); } });
@@ -604,14 +623,15 @@ document.addEventListener('click', e => {
   if (a === 'recount') saveB({ recount: !BK.recount });
   if (a === 'wheel') { opened.add('q-wheel'); render(); const w = $('wheel'), v = mins ?? L[BK.i].timer; w.scrollTop = (v - 1) * ROW; w.focus({ preventScroll: true }); }
   if (a === 'time' || a === 'until') {
-    const s = L[BK.i], w = $('wheel'), m = a === 'until' ? minsTo(+k) : w ? onWheel(w) : +(mins ?? k), phone = IPHONE && v !== 'app';
-    if (phone && !b.href) return openTimer(m);
-    const go = () => { mins = null; opened.delete('q-wheel'); if ($('dlg').open) closeDlg(); startTimer(s, a === 'until' && !phone ? +k : now() + m * 60e3, phone); if (phone && !S.clock) saveS({ clock: true }); };
+    const s = L[BK.i], w = $('wheel'), m = a === 'until' ? minsTo(+k) : w ? onWheel(w) : +(mins ?? k), phone = !!b.href;
+    if (IPHONE && !phone && v !== 'app' && S.clock !== 'app') return openTimer(m);
+    const go = () => { mins = null; opened.delete('q-wheel'); if ($('dlg').open) closeDlg(); startTimer(s, a === 'until' && !phone ? +k : now() + m * 60e3, phone); if (IPHONE && S.clock !== (phone || 'app')) saveS(phone ? SETUP : { clock: 'app' }); };
     if (phone) { b.href = clockUrl(m); setTimeout(go); } else go(); // the link has to be there still when the phone follows it
   }
   if (a === 'setup') return openClock(+k);
-  if (a === 'got') { b.closest('.set').classList.add('got'); if (k) saveS({ gotApp: true }); }
-  if (a === 'here') { const { [L[BK.i].id]: _, ...phone } = BK.phone || {}; saveB({ phone }); saveS({ clock: false, gotApp: false }); sound(); awake(); toast('This app rings instead'); }
+  if (a === 'got') { b.closest('.set').classList.add('got'); saveS(k === 'app' ? { gotApp: true } : { gotCut: true }); }
+  if (a === 'ring') { if (k === 'phone' && !isSet() && S.clock !== true) return openClock(0); if (k === 'done') closeDlg(); saveS(k === 'app' ? { clock: 'app', ...(S.clock === true ? { gotApp: true, gotCut: true } : {}) } : SETUP); }
+  if (a === 'here') { const { [L[BK.i].id]: _, ...phone } = BK.phone || {}; saveB({ phone }); saveS({ clock: null, gotApp: false, gotCut: false }); sound(); awake(); toast('This app rings instead'); }
   if (a === 'stop') { const id = k || L[BK.i].id, q = isPhone(BK, id) && BK.timers[id] > now(); endTimer(slot, id); if (q) toast('Stop it in the Clock app too'); }
   if (a === 'quiet') hush();
   if (a === 'trial') { trial = { t: now() + 20e3 }; sound(); awake(); render(); }
