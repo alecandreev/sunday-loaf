@@ -210,7 +210,7 @@
   function planFor(st, s, now, from) {
     const { hy, peak, pickRatio, feedOf, fit } = kit(s), have = () => st.feed?.kind === 'start' && !steps.some(x => x.seed) ? st.jar : null, fh = s.feed ?? s.morning;
     // The next usual feeding time, at least 5 hours away
-    const nextSlot = t => { let x = at(t, fh); while (x <= t + 5 * H) x = at(x, fh, 1); return x; };
+    const nextSlot = t => { let x = at(t, fh); while (x <= t + 5 * H) x = at(x, fh, 1); return x - t < 14 * H && at(x, 0) === at(t, 0) ? Math.min(at(x, fh, 1), t + 28 * H) : x; }; // never two small feeds on one day
     const day = target(s, st, now, from), T = kitchen(s, now);
     const eve = isEve(s), mixAt = at(day, mixHour(s), -1), buildAt = eve ? at(day, eveFeed(s, kitchen(s, now, at(day, 8, -1))), -1) : at(day, s.evening, -2);
     const pct = starterPct(kitchen(s, now, mixAt), eve), need = (s.starter || 400 * pct / 100) * s.loaves;

@@ -212,7 +212,10 @@ function starterPage() {
    <div class="set"><div><b>Starter</b><br><span class="soft small">Stiff has half as much water</span></div>${seg('type', [['regular', 'Regular'], ['stiff', 'Stiff']], S.type || 'regular')}</div>
    <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.T === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.T))}</div>
    <div class="set"><div><b>I mix the dough in the</b></div>${seg('mix', MIX, S.mix || 'morning')}</div>
-   ${(([mix, feed]) => `<p class="soft small">You choose when. The app works out how much to feed, so the starter is ready when you mix.</p><div class="set"><div><b>Mix the dough</b><br><span class="soft small">The day before the bread. ${p.daily || S.feed != null ? 'The feed moves with it' : 'The feeds move with it'}</span></div>${stepper(mix, clock(S[mix]))}</div><div class="set"><div><b>${p.daily ? 'Feed for the next dough' : 'Big feed for the dough'}</b><br><span class="soft small">${E.isEve(S) ? 'The same morning' : 'The evening before'}, ${gapOf(S)} hours ahead</span></div>${stepper(feed, clock(S[feed]))}</div>`)(PAIR())}${p.daily ? '' : `<div class="set"><div><b>Other feeds</b><br><span class="soft small">Small ones, on the days before that</span></div>${stepper('feed', clock(S.feed ?? S.morning))}</div>`}`)}
+   ${(([mix, feed]) => { const time = (t, k, v, sub) => `<div class="set"><div><b>${t}</b></div>${stepper(k, clock(v))}<p class="soft small">${sub}</p></div>`; return `<p class="soft small">You choose when. The app works out how much to feed, so the starter is ready when you mix.</p>`
+     + time('Mix the dough', mix, S[mix], `The day before the bread. The ${p.daily ? 'feed' : 'big feed'} moves with it.`)
+     + time(p.daily ? 'Feed for the next dough' : 'Big feed for the dough', feed, S[feed], `${E.isEve(S) ? 'The same morning' : 'The evening before'}, ${gapOf(S)} hours ahead.`)
+     + (p.daily ? '' : S.stay === 'fridge' ? time('Wake-up feed', 'feed', S.feed ?? S.morning, 'A small one, only when the starter has come out of the fridge. At most once a day until the big feed. In the fridge it needs no feeding.') : time('Small daily feed', 'feed', S.feed ?? S.morning, 'Once a day on the counter, only on days without a dough.')); })(PAIR())}`)}
   ${fold('log', 'Diary', evs[0] ? `${evs.length > 1 ? 'What you have done, newest first' : EVT(evs[0])}` : 'Nothing yet', (evs.length ? `<ul class="tl log">${evs.slice(0, showAll ? 120 : 6).map(e => `<li><time>${dname(e.t)}<br><span class="soft small">${hm(e.t)}</span></time><div>${EVT(e)}</div><button data-a="edit:${esc(e.id)}">Edit</button></li>`).join('')}</ul>${evs.length > 6 && !showAll ? '<button data-a="all">Show older</button>' : ''}` : '<p class="soft">It fills in by itself as you feed the starter and follow the recipe.</p>') + (p.st.loc ? '<p class="soft small">The recipe adds the starter it uses. Took some for pancakes or a friend? <button class="txt" style="min-height:0;padding:0" data-a="dlg:used">Add it here</button></p>' : ''))}
   </div></section>`;
 }
@@ -281,6 +284,7 @@ function recipe() {
   const ring = s.timer || (s.foldstep && !done[s.id] && tick);
   if (s.timer) extra += `<div class="timer">${tick ? `<div>${s.tl ? `<b>${s.tl}</b>` : ''}<div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">Ends at ${hm(tick)}</span></div><button data-a="stop">Clear</button>` : `<div>${s.tl ? `<b>${s.tl}</b>` : ''}<div class="num">${s.timer >= 60 ? `${s.timer / 60} h` : s.timer + ' min'}</div></div><button data-a="time:${s.timer}">Start timer</button>`}</div>`;
   if (ring && !S.rang) extra += trial ? `<div class="set"><div><b>Lock the phone now</b><br><span class="soft small">It rings in a moment</span></div><button data-a="notrial">Cancel</button></div>` : `<div class="set"><div><b>Try the bell with the screen off</b><br><span class="soft small">Tap, then lock the phone. It rings after 20 seconds</span></div><button data-a="trial">Try it</button></div>`;
+  for (const x of running()) if (x.k === slot && x.id !== s.id && x.t > now()) extra += `<div class="timer"><div><b>${timerName(x)}</b><div class="num" data-end="${x.t}">${left(x.t)}</div><span class="soft small">Ends at ${hm(x.t)}</span></div><button data-a="stop:${x.id}">Clear</button></div>`;
   if (s.result) res += `<div class="pick">${Recipe.RESULTS.map(r => `<button data-a="res:${r[0]}" aria-pressed="${BK.res === r[0]}">${r[1]}</button>`).join('')}${cloud ? `<textarea id="say-${slot}" rows="1" maxlength="600" placeholder="Or in your own words" aria-label="Your bread in your own words">${esc(BK.say)}</textarea>` : ''}</div>${BK.res ? (r => r ? say('res-' + r[0], nextRise(r), r[4]) : '')(Recipe.RESULTS.find(r => r[0] === BK.res)) : ''}`;
   const op = Recipe.options(s, BK), opts = op.length ? fold('odd', 'Not going to plan?', '', op.map(([k, t]) => `<button class="opt" data-a="odd:${k}">${t}</button>`).join('')) : '';
   const vid = s.vid ? `<a href="https://youtu.be/msqU-ylXWUs?t=${s.vid}">Watch how (${Math.floor(s.vid / 60)}:${String(s.vid % 60).padStart(2, '0')})</a>` : '';
@@ -383,7 +387,9 @@ const go = t => { tab = t; if (location.hash !== '#' + t) history.replaceState(n
 // one long sound: silence until the time is up, then the bell. It is made here, no sound file. Only a tap may start it.
 let track = null, cue = 0, from = 0, trial = null, alarm = null, lock = null;
 const RATE = 8000, RING = 60;
-const running = () => [...(trial ? [{ k: '', id: 'trial', t: trial.t }] : []), ...SLOTS.flatMap(k => { const b = BKS[k]; return b && !b.hold && !b.cold ? Object.entries(b.timers || {}).filter(([id]) => !b.done?.[id]).map(([id, t]) => ({ k, id, t: +t })) : []; })];
+const running = () => [...(trial ? [{ k: '', id: 'trial', t: trial.t }] : []), ...SLOTS.flatMap(k => { const b = BKS[k]; return b && !b.hold && !b.cold ? Object.entries(b.timers || {}).filter(([id, t]) => !b.done?.[id] || rings(b, id, +t)).map(([id, t]) => ({ k, id, t: +t })) : []; })];
+// A timer someone started keeps going, also when its step is ticked off by accident. Only a fold is over once it is done
+const rings = (b, id, t) => t > now() - 10 * 60e3 && id !== 'fold' && !(b.extra || []).some(x => x.id === id && x.kind === 'fold');
 let bell = null, hush1 = null;
 function bellPcm() {
   const p = new Int16Array(RATE * 3);
@@ -403,7 +409,7 @@ function sound() {
   if (!track) { track = new Audio(); track.addEventListener('ended', () => { cue = 0; sound(); }); }
   if (cue !== x.t) {
     const lead = Math.max(0, Math.ceil((x.t - n) / 1000)); cue = x.t; from = lead ? x.t - lead * 1e3 : n; if (track.src) URL.revokeObjectURL(track.src); track.src = URL.createObjectURL(wav(lead));
-    try { const s = x.id === 'trial' ? 'Bell test' : timerName(x), m = navigator.mediaSession; m.metadata = new MediaMetadata({ title: s, artist: 'Rings at ' + hm(x.t), album: 'Sunday loaf' }); for (const k of ['pause', 'stop']) m.setActionHandler(k, () => alarm ? hush() : track.play().catch(() => {})); } catch {}
+    try { const s = x.id === 'trial' ? 'Bell test' : timerName(x), m = navigator.mediaSession; m.metadata = new MediaMetadata({ title: s, artist: 'Rings at ' + hm(x.t), album: 'Sunday loaf', artwork: [{ src: new URL('icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }] }); for (const k of ['pause', 'stop']) m.setActionHandler(k, () => alarm ? hush() : track.play().catch(() => {})); } catch {}
   }
   const at = (n - from) / 1000; if (at > 1.5 && Math.abs(track.currentTime - at) > 1.5) try { track.currentTime = at; } catch {}
   if (track.paused) track.play()?.catch(() => {});
@@ -520,7 +526,7 @@ document.addEventListener('click', e => {
   // Not done after all: then nothing after it is done either
   if (a === 'untick') {
     const d = { ...BK.done }, tm = { ...BK.timers }, rest = L.slice(BK.i), n = rest.filter(s => d[s.id]).length - 1;
-    for (const s of rest) { delete d[s.id]; delete tm[s.id]; }
+    for (const s of rest) { delete d[s.id]; if (!(tm[s.id] > now())) delete tm[s.id]; } // a timer that is running keeps running
     change({ done: d, timers: tm, res: null, ...(d.bulk ? {} : { over: false }) }, n > 0 ? `This step and ${n} after it are open again` : 'This step is open again');
   }
   if (a === 'unstarter') saveS({ starter: null });
@@ -528,7 +534,7 @@ document.addEventListener('click', e => {
   if (a === 'until') startTimer(L[BK.i], +k);
   if (a === 'recount') saveB({ recount: !BK.recount });
   if (a === 'time') startTimer(L[BK.i], now() + k * 60e3);
-  if (a === 'stop') endTimer(slot, L[BK.i].id);
+  if (a === 'stop') endTimer(slot, k || L[BK.i].id);
   if (a === 'quiet') hush();
   if (a === 'trial') { trial = { t: now() + 20e3 }; sound(); awake(); render(); }
   if (a === 'notrial') { trial = null; sound(); render(); }
