@@ -218,6 +218,8 @@
     // A bread day the starter can't be ready for is passed over for the next one
     let p, from = 0;
     for (let i = 0; i < 8; i++) { p = planFor(st, s, now, from); if (!p.miss) break; from = at(p.day, 0, 1); }
+    // Baking every day needs the starter on the counter, so in the fridge it is on pause until it comes out, or a bread day is picked after it went in (`picked`)
+    if (s.all && st.loc === 'fridge' && !(s.bakeDate && fromYmd(s.bakeDate) >= at(now, 0) && s.picked > Math.max(0, ...events.filter(e => e.kind === 'in' && e.t <= now).map(e => e.t)))) p.paused = true;
     delete p.miss; return p;
   }
   function planFor(st, s, now, from) {
