@@ -436,9 +436,9 @@ const timerNote = (s, tick) => IPHONE && tick > now() && isPhone(BK, s.id) ? `<d
 // "Start timer" on an iPhone asks which of the two. Not set up yet: "App + phone" goes by the setup first
 function openTimer(m) {
   $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>${m} min timer</h2>
-  <div class="way">${S.clock ? `<a class="btn go" href="${clockUrl(m)}" data-a="time:${m}">App + phone</a>` : `<button type="button" class="go" data-a="setup:${m}">App + phone</button>`}<span class="soft small">“Shortcuts” app required.</span></div>
-  <div class="way"><button type="button" data-a="time:${m}:app">App only</button><span class="soft small">App only: It won’t ring if you watch a video.</span></div>
-  <div class="btns"><button type="button" data-a="close">Cancel</button></div></form>`;
+  <div class="ways"><div class="way">${S.clock ? `<a class="btn go" href="${clockUrl(m)}" data-a="time:${m}">App + phone</a>` : `<button type="button" class="go" data-a="setup:${m}">App + phone</button>`}<span class="soft small">“Shortcuts” app required.</span></div>
+  <div class="way"><button type="button" data-a="time:${m}:app">App only</button><span class="soft small">It won’t ring if you watch a video.</span></div></div>
+  <button type="button" class="quiet" data-a="close">Cancel</button></form>`;
   draft = null; if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
 }
 function openClock(m) {
