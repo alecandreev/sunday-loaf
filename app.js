@@ -172,6 +172,7 @@ function setupDone() {
   if (suErr) return render();
   const est = E.kitchenEst(n);
   saveS({ stay: su.days.length === 7 ? 'counter' : su.stay, type: su.type, feed: su.feed, days: su.days, mix: su.mix, mixEve: su.mixEve, morning: su.mix === 'evening' && su.feed <= 12 ? su.feed : su.morning, loaves: su.loaves, ...(su.feed >= 17 ? { evening: su.feed } : {}), ...(su.temp !== est ? { temp: su.temp, tempAt: n, tempOff: su.temp - est } : {}) });
+  saveS({ [PAIR()[1]]: feedFor(S, gapOf(S)) });
   log([{ kind: 'start', t: t ?? n - (loc === 'fridge' ? 7 : 1) * DAY, g, loc, ...(t == null ? { guess: true, at: n } : {}) }], 'Your plan is ready'); scrollTo(0, 0);
 }
 // Counter or fridge: shown at once, but logged only after three seconds, so a look costs nothing. Tapping back in that time leaves no trace
@@ -211,9 +212,18 @@ function starterPage() {
    <div class="set"><div><b>Starter</b><br><span class="soft small">Stiff has half as much water</span></div>${seg('type', [['regular', 'Regular'], ['stiff', 'Stiff']], S.type || 'regular')}</div>
    <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.T === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.T))}</div>
    <div class="set"><div><b>I mix the dough in the</b></div>${seg('mix', MIX, S.mix || 'morning')}</div>
-   ${(M => `<p class="soft small">These times decide when the plan tells you what to do.</p><div class="set"><div><b>Mix the dough</b><br><span class="soft small">The day before the bread</span></div>${M[0]}</div><div class="set"><div><b>${p.daily ? 'Feed for the next dough' : 'Big feed for the dough'}</b><br><span class="soft small">${E.isEve(S) ? 'The morning you mix' : 'The evening before you mix'}</span></div>${M[1]}</div>`)(E.isEve(S) ? [stepper('mixEve', clock(S.mixEve)), stepper('morning', clock(S.morning))] : [stepper('morning', clock(S.morning)), stepper('evening', clock(S.evening))])}${p.daily ? '' : `<div class="set"><div><b>Other feeds</b><br><span class="soft small">The days before the big feed</span></div>${stepper('feed', clock(S.feed ?? S.morning))}</div>`}`)}
+   ${(([mix, feed]) => `<p class="soft small">You choose when. The app works out how much to feed, so the starter is ready when you mix.</p><div class="set"><div><b>Mix the dough</b><br><span class="soft small">The day before the bread. ${p.daily || S.feed != null ? 'The feed moves with it' : 'The feeds move with it'}</span></div>${stepper(mix, clock(S[mix]))}</div><div class="set"><div><b>${p.daily ? 'Feed for the next dough' : 'Big feed for the dough'}</b><br><span class="soft small">${E.isEve(S) ? 'The same morning' : 'The evening before'}, ${gapOf(S)} hours ahead</span></div>${stepper(feed, clock(S[feed]))}</div>`)(PAIR())}${p.daily ? '' : `<div class="set"><div><b>Other feeds</b><br><span class="soft small">Small ones, on the days before that</span></div>${stepper('feed', clock(S.feed ?? S.morning))}</div>`}`)}
   ${fold('log', 'Diary', evs[0] ? `${evs.length > 1 ? 'What you have done, newest first' : EVT(evs[0])}` : 'Nothing yet', (evs.length ? `<ul class="tl log">${evs.slice(0, showAll ? 120 : 6).map(e => `<li><time>${dname(e.t)}<br><span class="soft small">${hm(e.t)}</span></time><div>${EVT(e)}</div><button data-a="edit:${esc(e.id)}">Edit</button></li>`).join('')}</ul>${evs.length > 6 && !showAll ? '<button data-a="all">Show older</button>' : ''}` : '<p class="soft">It fills in by itself as you feed the starter and follow the recipe.</p>') + (p.st.loc ? '<p class="soft small">The recipe adds the starter it uses. Took some for pancakes or a friend? <button class="txt" style="min-height:0;padding:0" data-a="dlg:used">Add it here</button></p>' : ''))}
   </div></section>`;
+}
+// The dough and the feed that makes its starter belong together: move the dough and the feed moves along, the same number of hours ahead.
+// Moved alone, the feed stays 8 to 14 hours ahead (9 for an evening dough): less and the starter isn't up yet, more and it has fallen again.
+const PAIR = () => E.isEve(S) ? ['mixEve', 'morning'] : ['morning', 'evening'], gapOf = s => E.isEve(s) ? s.mixEve - s.morning : 24 + s.morning - s.evening;
+const feedFor = (s, gap) => { const eve = E.isEve(s), m = eve ? s.mixEve : 24 + s.morning, [lo, hi] = eve ? [5, 12] : [17, 23]; return Math.max(lo, m - 14, Math.min(hi, m - (eve ? 9 : 8), m - gap)); };
+function moveTime(k, d) {
+  const [mix, feed] = PAIR(), [lo, hi] = LIM[k];
+  if (k === mix) { const n = { ...S, [mix]: Math.max(lo, Math.min(hi, S[mix] + d)) }, gap = S.gap ?? gapOf(S); return saveS({ [mix]: n[mix], [feed]: feedFor(n, gap), gap }); }
+  const n = { ...S, [feed]: feedFor(S, gapOf({ ...S, [feed]: S[feed] + d })) }; saveS({ [feed]: n[feed], gap: gapOf(n) });
 }
 const perLoaf = () => S.starter || E.amounts({ loaves: 1, kitchenT: E.kitchen(S, now()), flour: S.flour, type: S.type, eve: E.isEve(S) }).starter;
 const suggest = own => { const d = E.amounts({ loaves: 1, kitchenT: E.kitchen(S, now()), flour: S.flour, type: S.type, eve: E.isEve(S) }).starter; return own && own !== d ? `<br><span class="soft small"><button class="txt" style="min-height:0;padding:0" data-a="unstarter">Suggested: ${d} g</button></span>` : ''; };
@@ -483,13 +493,14 @@ document.addEventListener('click', e => {
   if (a === 'in') { const was = S.stay; log([{ kind: 'in' }], 'Moved to the fridge'); const u = undo; saveS({ stay: 'fridge' }); undo = () => { u(); saveS({ stay: was }); }; }
   if (a === 'notfed') saveS({ notFed: now() });
   if (a === 'stay') saveS({ stay: k });
-  if (a === 'set' && k === 'bl') resize(+v, BK.a.starter / BK.loaves); else if (a === 'set') saveS({ [k]: k === 'loaves' ? +v : v });
+  if (a === 'set' && k === 'bl') resize(+v, BK.a.starter / BK.loaves); else if (a === 'set') { saveS({ [k]: k === 'loaves' ? +v : v, ...(k === 'mix' ? { gap: null } : {}) }); if (k === 'mix') saveS({ [PAIR()[1]]: feedFor(S, gapOf(S)) }); }
   if (a === 'untemp') saveS({ temp: null });
   if (a === 'unadj') saveS({ adj: 0 });
   if (a === 'noskip') saveS({ bakeDate: null });
   if (a === 'skip' && E.plan(EV, S, now()).daily) saveS({ bakeDate: E.ymd(E.at(E.plan(EV, S, now()).day, 12, 1)) });
   else if (a === 'skip') { const p = E.plan(EV, S, now()); saveS({ bakeDate: E.ymd(E.nextDay(E.at(p.day, 0, 1), E.bakeDays(S))) }); }
-  if (a === 'inc' || a === 'dec') { const [lo, hi, st] = LIM[k], cur = k === 'cold' ? 0 : k === 'temp' ? E.kitchen(S, now()) : k === 'feed' ? S.feed ?? S.morning : k === 'starter' ? perLoaf() : k === 'bs' ? BK.a.starter / BK.loaves : S[k] ?? 0, n = Math.max(lo, Math.min(hi, cur + (a === 'inc' ? st : -st))); k === 'cold' ? BK.cold && saveB({ cold: { t: Math.min(now(), Math.max(D0(), BK.cold.t + n * 60e3)) } }) : k === 'bs' ? resize(BK.loaves, n) : saveS(k === 'temp' ? { temp: n, tempAt: now() } : { [k]: n }); }
+  if ((a === 'inc' || a === 'dec') && PAIR().includes(k)) moveTime(k, a === 'inc' ? 1 : -1);
+  else if (a === 'inc' || a === 'dec') { const [lo, hi, st] = LIM[k], cur = k === 'cold' ? 0 : k === 'temp' ? E.kitchen(S, now()) : k === 'feed' ? S.feed ?? S.morning : k === 'starter' ? perLoaf() : k === 'bs' ? BK.a.starter / BK.loaves : S[k] ?? 0, n = Math.max(lo, Math.min(hi, cur + (a === 'inc' ? st : -st))); k === 'cold' ? BK.cold && saveB({ cold: { t: Math.min(now(), Math.max(D0(), BK.cold.t + n * 60e3)) } }) : k === 'bs' ? resize(BK.loaves, n) : saveS(k === 'temp' ? { temp: n, tempAt: now() } : { [k]: n }); }
   if (a === 'all') { showAll = true; render(); }
   if (a === 'bake') { pick(k); go('recipe'); }
   if (a === 'bakeit') { const was = BKS[k]; pick(k); saveB({ hold: false, i: 0 }); go('recipe'); toast('Start with the oven', () => { BKS[k] = was; store.set('state/' + k, was); picked = false; sel(); render(); }); }
