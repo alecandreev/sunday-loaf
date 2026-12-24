@@ -429,8 +429,9 @@ const SITE = 'https://alecandreev.github.io/sunday-loaf/', IPHONE = /iPhone|iPad
 const clockUrl = m => cloud ? `${SITE}timer.html#${m}` : `shortcuts://run-shortcut?name=SundayLoaf&input=text&text=${m}`;
 function openClock() {
   $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>Ring with the iPhone’s timer</h2>
-  <div class="set"><div><b>1. Add the shortcut</b><br><span class="soft small">Only the first time</span></div><a class="btn" href="${SITE}SundayLoaf.shortcut">Add it</a></div>
-  <div class="set"><div><b>2. Turn it on</b><br><span class="soft small">Then Start timer also starts the iPhone’s timer</span></div></div>
+  <div class="set"><div><b>1. Get Apple’s Shortcuts app</b><br><span class="soft small">Free. Skip this if you have it</span></div><a class="btn" href="https://apps.apple.com/app/shortcuts/id915249334">Get it</a></div>
+  <div class="set"><div><b>2. Add the shortcut</b><br><span class="soft small">Open the file, then tap Add Shortcut. It can take a few seconds</span></div><a class="btn" href="${SITE}SundayLoaf.shortcut">Add it</a></div>
+  <div class="set"><div><b>3. Turn it on</b><br><span class="soft small">Then Start timer also starts the iPhone’s timer</span></div></div>
   <div class="btns"><button type="button" class="go" data-a="clockon">Turn on</button><button type="button" data-a="close">Cancel</button></div></form>`;
   draft = null; if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
 }
