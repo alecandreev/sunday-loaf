@@ -134,6 +134,9 @@
         : x.kind === 'relax' ? { title: 'Let it relax', timer: 20, tl: 'Rest', do: ['Cover it and leave it 20 minutes', 'Use a little more flour, then try again', 'Still slack? Cool it in the fridge for an hour'] }
         : { title: 'Wait for the starter', timer: 60, tl: 'Wait', do: ['Put the jar somewhere warm, around 25 °C', 'Look again in an hour', 'Nothing after three hours? Feed it and wait until it has doubled'] }) });
     }
+    // What to do when its timer rings
+    const UP = { rest1: 'Time to knead', knead: 'Stop kneading', rest2: 'Test the dough', fold: 'Fold the dough', divide: 'Shape the breads', proof: 'See if the dough is ready', heat: b.tin ? 'The oven is hot' : 'The pot is hot', heat2: 'The pot is hot', lid: b.tin ? 'Take the foil off' : 'Take the lid off', open: 'The bread is done baking', cool: 'The bread is ready to cut', relax: 'Try shaping again', wait: 'Look at the starter' };
+    for (const s of L) if (s.timer || s.id === 'fold') { const one = /^Bread \d: /.exec(s.title)?.[0] || '', id = s.id.replace(/\d$/, ''); s.up = one + (one && id === 'open' ? 'Done baking' : UP[s.kind] || UP[s.id] || UP[id]); }
     return L;
   }
   const RESULTS = [

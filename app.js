@@ -232,7 +232,7 @@ function starterPage() {
    <div class="set"><div><b>Feed it at</b><br><span class="soft small">${S.stay === 'fridge' ? 'When it comes out of the fridge' : 'Once a day'}</span></div>${stepper('feed', clock(S.feed ?? 8))}</div>`)}
    ${group('Starter and kitchen', `<div class="set"><div><b>Starter</b><br><span class="soft small">Stiff has half as much water</span></div>${seg('type', [['regular', 'Regular'], ['stiff', 'Stiff']], S.type || 'regular')}</div>
    <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.T === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.T))}</div>`)}
-   ${IPHONE ? group('Timer', `<div class="set"><div><b>Start timer in</b><br><span class="soft small">${S.clock === true ? 'Your iPhone rings' : S.clock === 'app' ? 'It won’t ring if you watch a video' : 'You choose the first time'}</span></div><div class="seg" role="group">${[['phone', 'App + iPhone', true], ['app', 'App only', 'app']].map(([k, t, v]) => `<button data-a="ring:${k}" aria-pressed="${S.clock === v}">${t}</button>`).join('')}</div></div>`) : ''}`)}
+   ${IPHONE ? group('Timer', `<div class="set"><div><b>Start timer in</b><br><span class="soft small">${S.clock === true ? 'Your iPhone rings. <button class="txt" style="min-height:0;padding:0" data-a="ring:again">Set up again</button>' : S.clock === 'app' ? 'It won’t ring if you watch a video' : 'You choose the first time'}</span></div><div class="seg" role="group">${[['phone', 'App + iPhone', true], ['app', 'App only', 'app']].map(([k, t, v]) => `<button data-a="ring:${k}" aria-pressed="${S.clock === v}">${t}</button>`).join('')}</div></div>`) : ''}`)}
   ${fold('log', 'Diary', evs[0] ? `${evs.length > 1 ? 'What you have done, newest first' : EVT(evs[0])}` : 'Nothing yet', (evs.length ? `<ul class="tl log">${evs.slice(0, showAll ? 120 : 6).map(e => `<li><time>${dname(e.t)}<br><span class="soft small">${hm(e.t)}</span></time><div>${EVT(e)}</div><button data-a="edit:${esc(e.id)}">Edit</button></li>`).join('')}</ul>${evs.length > 6 && !showAll ? '<button data-a="all">Show older</button>' : ''}` : '<p class="soft">It fills in by itself as you feed the starter and follow the recipe.</p>') + (p.st.loc ? '<p class="soft small">The recipe adds the starter it uses. Took some for pancakes or a friend? <button class="txt" style="min-height:0;padding:0" data-a="dlg:used">Add it here</button></p>' : ''))}
   </div></section>`;
 }
@@ -309,7 +309,7 @@ function recipe() {
     amt += table(BK.a) + (BK.split ? say('split', 'Made as two breads') : '') + (BK.split ? '' : `<div class="set"><div><b>How many breads</b></div>${seg('bl', [[1, '1'], [2, '2']], BK.loaves)}</div><div class="set"><div><b>Starter per bread</b>${BK.loaves === 2 ? `<br><span class="soft small">${BK.a.starter} g in total</span>` : ''}</div>${stepper('bs', `${per} g`)}</div>`);
     amt += BK.logged ? say('logged', 'Starter is logged as used') : was ? `<div class="set"><div>${BK.recount ? `<b>${BK.a.starter} g starter is logged when you go on</b>` : `<b>${+was.g} g starter already logged at ${hm(was.t)}</b>`}</div><button data-a="recount">${BK.recount ? 'It’s the same dough' : 'This is another dough'}</button></div>` : say('log', `${BK.a.starter} g starter is logged when you go on`);
   }
-  if (s.foldstep) extra += done[s.id] ? '' : foldWhen(D, tick) + timerNote(s, tick);
+  if (s.foldstep) extra += done[s.id] ? '' : foldWhen(D, tick);
   if (s.bulk && D.risen) extra += D.risen > now() ? say('risen', `Likely ready around ${when(D.risen)}`, `Counted from ${when(D.m0)}${D.coldH ? ', with the time in the fridge taken into account' : ''}. Start looking an hour before.${nightTip(D)}`) : say('risen', 'It should be ready by now', `It was due around ${when(D.risen)}, so look at the sample.${D.late ? ' If it has gone past the goal, go on straight away.' : ''}`);
   if (s.temp) extra += doughTemp(D, s);
   if (s.cold) { const t = D.shaped || Math.max(now(), !done.bulk && D.risen || 0); extra += say('bakewin', `Bake it between ${span(t + D.from * H, t + D.to * H)}`, BK.over || D.coldH ? 'Shorter than usual, because of ' + (BK.over ? 'how far it rose' : 'the time it already spent in the fridge') + '.' : ''); }
@@ -317,8 +317,7 @@ function recipe() {
   if ((s.cold || s.chilled) && BK.mode !== 'same' && !(s.chilled && done[s.id])) extra += BK.loaves === 2 ? `<div class="set"><div><b>Baking only one now?</b><br><span class="soft small">The other can wait in the fridge for up to two days</span></div><button data-a="save">Save the other</button></div>` : `<div class="set"><div><b>Not baking it yet?</b></div><button data-a="save">Save for later</button></div>`;
   if (s.kind === 'fold' && D.late) extra += say('late', 'The dough has been out a long time', 'If it is soft and full of bubbles, it has risen too far, and folding won’t bring it back. Go on to shaping, or bake it in a tin.');
   const ring = s.timer || (s.foldstep && !done[s.id] && tick);
-  if (s.timer) extra += `<div class="timer">${tick ? `<div>${s.tl ? `<b>${s.tl}</b>` : ''}<div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">${ends(tick, isPhone(BK, s.id))}</span></div><button data-a="stop">Clear</button>` : `<div>${s.tl ? `<b>${s.tl}</b>` : ''}${opened.has('q-wheel') ? wheel(mins ?? s.timer) : `<button class="num len" id="len" data-a="wheel" aria-label="${mins ?? s.timer} minutes. Change it">${mins ?? s.timer} min<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></button>`}</div>${startBtn("time", s.timer, mins ?? s.timer)}`}</div>`;
-  if (s.timer) extra += timerNote(s, tick);
+  if (s.timer) extra += `<div class="timer">${tick ? `<div>${s.tl ? `<b>${s.tl}</b>` : ''}<div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">${ends(tick, isPhone(BK, s.id))}</span></div><button data-a="stop">Clear</button>` : `<div>${s.tl ? `<b>${s.tl}</b>` : ''}${opened.has('q-wheel') ? wheel(minsFor(s)) : `<button class="num len" id="len" data-a="wheel" aria-label="${minsFor(s)} minutes. Change it">${minsFor(s)} min<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></button>`}</div>${startBtn("time", s.timer, minsFor(s))}`}</div>`;
   if (ring && !S.rang && !IPHONE) extra += trial ? `<div class="set"><div><b>Lock the phone now</b><br><span class="soft small">It rings in a moment</span></div><button data-a="notrial">Cancel</button></div>` : `<div class="set"><div><b>Try the bell with the screen off</b><br><span class="soft small">Tap, then lock the phone. It rings after 20 seconds</span></div><button data-a="trial">Try it</button></div>`;
   for (const x of running()) if (x.k === slot && x.id !== s.id && x.t > now()) extra += `<div class="timer"><div><b>${timerName(x)}</b><div class="num" data-end="${x.t}">${left(x.t)}</div><span class="soft small">${ends(x.t, x.q)}</span></div><button data-a="stop:${x.id}">Clear</button></div>`;
   if (s.result) res += `<div class="pick">${Recipe.RESULTS.map(r => `<button data-a="res:${r[0]}" aria-pressed="${BK.res === r[0]}">${r[1]}</button>`).join('')}${cloud ? `<textarea id="say-${slot}" rows="1" maxlength="600" placeholder="Or in your own words" aria-label="Your bread in your own words">${esc(BK.say)}</textarea>` : ''}</div>${BK.res ? (r => r ? say('res-' + r[0], nextRise(r), r[4]) : '')(Recipe.RESULTS.find(r => r[0] === BK.res)) : ''}`;
@@ -403,7 +402,9 @@ function hold() {
   return () => { const e = el.isConnected && el.dataset.a === a ? el : a && document.querySelector(`#app [data-a="${CSS.escape(a)}"]`), d = e ? e.getBoundingClientRect().top - y : 0; if (Math.abs(d) >= 1) scrollBy({ top: d, behavior: 'instant' }); };
 }
 
+let still = false, begun = 0; // no redraw while a tapped link is being followed; a double tap must not start two, or clear what it just started
 function render() {
+  if (still) return;
   if (!ready && !EV.length && !note) return;
   const f = document.activeElement; if (f?.id === 'bake' || f?.id?.startsWith('su-')) return;
   const id = f?.id, act = f?.dataset?.a;
@@ -420,21 +421,25 @@ const go = t => { tab = t; if (location.hash !== '#' + t) history.replaceState(n
 
 // ---------- how long the timer runs: a wheel that starts on the recipe's own time. `mins` is what was picked, until the timer starts or the step is left
 let mins = null; const ROW = 44, MAX = 180;
+// Going to Shortcuts and back can reload the page, so what was picked is also kept with the bake (bake.pick) until the timer starts or the step is left
+const minsFor = s => mins ?? (BK?.pick?.id === s.id ? BK.pick.m : s.timer);
+const keepPick = (s, m) => { if (s?.timer && m !== (BK.pick?.id === s.id ? BK.pick.m : s.timer)) saveB({ pick: { id: s.id, m } }); };
+const noPick = () => { mins = null; if (BK?.pick) BK = BKS[slot] = { ...BK, pick: null }; };
+document.addEventListener('visibilitychange', () => { if (document.hidden && mins != null && ready && BK) { const L = Recipe.steps(BK, BK.a, E); keepPick(L[Math.min(BK.i, L.length - 1)], mins); } });
 const wheel = v => `<div class="wheel" id="wheel" tabindex="0" role="slider" aria-label="Minutes" aria-valuemin="1" aria-valuemax="${MAX}" aria-valuenow="${v}">${Array.from({ length: MAX }, (_, i) => `<div class="num">${i + 1} min</div>`).join('')}</div>`;
 const onWheel = w => Math.max(1, Math.min(MAX, Math.round(w.scrollTop / ROW) + 1));
 document.addEventListener('scroll', e => { if (e.target.id !== 'wheel') return; mins = onWheel(e.target); if ($('clockgo')) $('clockgo').href = clockUrl(mins); e.target.setAttribute('aria-valuenow', mins); }, true);
 // ---------- the iPhone's own timer, through the shortcut SundayLoaf.shortcut
 // On an iPhone "App + iPhone" starts that one, and it rings also during a video. The countdown here runs along with the same minutes but makes no
-// sound: bake.phone[id] is the end time the iPhone rings at. A web page can't see whether the shortcut worked, which apps are installed, or stop
-// the iPhone's timer, so "Ring here" is the way out and brings the setup back. settings.clock: true = App + iPhone, 'app' = App only,
-// else ask. The first choice is remembered and Settings changes it. gotApp/gotCut = "Get it"/"Add it" was tapped, so they don't come again.
+// sound: bake.phone[id] is the end time the iPhone rings at. A web page can't see whether the shortcut worked or which apps are installed, can't stop
+// the iPhone's timer, and the shortcut's Start Timer takes no name (iOS 27.3). settings.clock: true = App + iPhone, 'app' = App only, else ask.
+// The first choice is remembered and Settings changes it or sets up again. gotApp = "Get it" tapped; tapping "Add it" counts as set up.
 // Inside Claude only web links open, so there the link goes by timer.html on the website, which starts the shortcut
 const SITE = 'https://alecandreev.github.io/sunday-loaf/', IPHONE = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const clockUrl = m => cloud ? `${SITE}timer.html#${m}` : `shortcuts://run-shortcut?name=SundayLoaf&input=text&text=${m}`;
 const minsTo = t => Math.max(1, Math.round((t - now()) / 60e3));
 const isPhone = (b, id) => !!b?.timers?.[id] && b.phone?.[id] === b.timers[id];
 const ends = (t, q) => `Ends at ${hm(t)}${q ? '<br>Your iPhone rings' : ''}`;
-const timerNote = (s, tick) => IPHONE && tick > now() && isPhone(BK, s.id) ? `<div class="set"><div><b>No timer on your iPhone?</b><br><span class="soft small">Then this app can ring instead</span></div><button data-a="here">Ring here</button></div>` : '';
 // The first "Start timer" on an iPhone asks which of the two. Not set up yet: "App + iPhone" goes by the setup first
 const isSet = () => S.gotApp && S.gotCut;
 const startBtn = (a, k, m) => IPHONE && S.clock === true ? `<a class="btn" id="clockgo" href="${clockUrl(m)}" data-a="${a}:${k}">Start timer</a>` : `<button data-a="${a}:${k}">Start timer</button>`;
@@ -447,10 +452,10 @@ function openTimer(m) {
   <button type="button" class="quiet" data-a="close">Cancel</button></form>`;
   draft = null; if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
 }
-function openClock(m) {
+function openClock(m, again) {
   $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>Let your iPhone ring</h2><p class="soft">Only the first time. After this, Start timer is one tap.</p>
-  ${S.gotApp ? '' : `<div class="set"><div><b>Get Apple’s Shortcuts app</b><br><span class="soft small">Free. Skip this if you have it</span></div><a class="btn" href="https://apps.apple.com/app/shortcuts/id915249334" data-a="got:app">Get it</a></div>`}
-  ${S.gotCut ? '' : `<div class="set"><div><b>Add the shortcut</b><br><span class="soft small">Open the file, then tap Add Shortcut. It can take a few seconds</span></div><a class="btn" href="${SITE}SundayLoaf.shortcut" data-a="got:cut">Add it</a></div>`}
+  ${!again && S.gotApp ? '' : `<div class="set"><div><b>Get Apple’s Shortcuts app</b><br><span class="soft small">Free. Skip this if you have it</span></div><a class="btn" href="https://apps.apple.com/app/shortcuts/id915249334" data-a="got:app">Get it</a></div>`}
+  ${!again && S.gotCut ? '' : `<div class="set"><div><b>Add the shortcut</b><br><span class="soft small">Open the file, then tap Add Shortcut. It can take a few seconds</span></div><a class="btn" href="${SITE}SundayLoaf.shortcut" data-a="got:cut">Add it</a></div>`}
   <div class="btns">${m ? `<a class="btn go" href="${clockUrl(m)}" data-a="time:${m}">Start ${m} min timer</a>` : '<button type="button" class="go" data-a="ring:done">Done</button>'}<button type="button" data-a="close">Cancel</button></div></form>`;
   draft = null; if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
 }
@@ -481,18 +486,19 @@ function sound() {
   if (!track) { track = new Audio(); track.addEventListener('ended', () => { cue = 0; sound(); }); }
   if (cue !== x.t) {
     const lead = Math.max(0, Math.ceil((x.t - n) / 1000)); cue = x.t; from = lead ? x.t - lead * 1e3 : n; if (track.src) URL.revokeObjectURL(track.src); track.src = URL.createObjectURL(wav(lead));
-    try { const s = x.id === 'trial' ? 'Bell test' : timerName(x), m = navigator.mediaSession; m.metadata = new MediaMetadata({ title: s, artist: 'Rings at ' + hm(x.t), album: 'Sunday loaf', artwork: [{ src: new URL('icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }] }); for (const k of ['pause', 'stop']) m.setActionHandler(k, () => alarm ? hush() : track.play().catch(() => {})); } catch {}
+    try { const s = x.id === 'trial' ? 'Bell test' : ringName(x), m = navigator.mediaSession; m.metadata = new MediaMetadata({ title: s, artist: 'Rings at ' + hm(x.t), album: 'Sunday loaf', artwork: [{ src: new URL('icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }] }); for (const k of ['pause', 'stop']) m.setActionHandler(k, () => alarm ? hush() : track.play().catch(() => {})); } catch {}
   }
   const at = (n - from) / 1000; if (at > 1.5 && Math.abs(track.currentTime - at) > 1.5) try { track.currentTime = at; } catch {}
   if (track.paused) track.play()?.catch(() => {});
 }
+const ringName = x => x.id === 'trial' ? 'The bell works' : Recipe.steps(BKS[x.k], BKS[x.k].a, E).find(s => s.id === x.id)?.up;
 const timerName = x => x.id === 'trial' ? 'The bell works' : Recipe.steps(BKS[x.k], BKS[x.k].a, E).find(s => s.id === x.id)?.title;
 document.addEventListener('pointerdown', () => { if (ready && (alarm || running().length)) sound(); }, true);
 function checkTimers() {
   if (!ready) return; const due = running().filter(x => x.t <= now() && now() - x.t < 12 * H), up = due.find(x => !x.q) || due[0];
   if (alarm && !running().some(x => x.k === alarm.k && x.id === alarm.id && x.t === alarm.t)) quietNow();
   if (alarm && !(alarm.q && up && !up.q) || !up) return; // one that rings goes before a silent one
-  const s = timerName(up); if (!s) return; alarm = up;
+  const s = ringName(up); if (!s) return; alarm = up;
   if (up.id === 'trial') saveS({ rang: { late: now() - up.t, off: document.hidden, at: track ? Math.round(track.currentTime * 10) / 10 : null, on: !!track && !track.paused } });
   $('alarm').innerHTML = `<div class="ring" role="alert"><div><b>Time’s up</b><br><span>${esc(s)}</span></div><button data-a="quiet">OK</button></div>`; sound();
 }
@@ -547,7 +553,7 @@ let slide = null;
 const barAt = x => { let best = null, d = 1e9; for (const p of document.querySelectorAll('.bar [data-i]')) { const q = p.getBoundingClientRect(), e = Math.abs(x - (q.left + q.right) / 2); if (e < d) { d = e; best = +p.dataset.i; } } return best; };
 function look(x, save) {
   const i = barAt(x); if (i == null || !BK) return;
-  if (i !== BK.i) { mins = null; for (const q of [...opened]) if (q.startsWith('q-') || q === 'odd') opened.delete(q); BK = BKS[slot] = { ...BK, i }; if (!save) render(); }
+  if (i !== BK.i) { noPick(); for (const q of [...opened]) if (q.startsWith('q-') || q === 'odd') opened.delete(q); BK = BKS[slot] = { ...BK, i }; if (!save) render(); }
   if (save) i !== slide.i ? saveB({ i }) : render();
 }
 document.addEventListener('pointerdown', e => { if (ready && BK && e.isPrimary && e.target.closest?.('.bar')) slide = { id: e.pointerId, x: e.clientX, i: BK.i, on: false }; });
@@ -563,12 +569,13 @@ const LIM = { wet: [-80, 60, 5], cold: [-15, 15, 15], temp: [14, 30, .5], starte
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const [a, k, v] = b.dataset.a.split(':');
   tap = b; setTimeout(() => tap = null);
+  if (still) return e.preventDefault();
   if (a === 'close') return closeDlg(); if (!ready) return;
   if (pend && a !== 'loc') settle();
   const L = BK && Recipe.steps(BK, BK.a, E);
   if (a === 'undo') { undo?.(); $('toast').innerHTML = ''; }
   if (a === 'q') { const x = 'q-' + k; opened.has(x) ? opened.delete(x) : opened.add(x); render(); }
-  if (['next', 'back', 'go', 'slot'].includes(a)) mins = null;
+  if (['next', 'back', 'go', 'slot'].includes(a) && BK) noPick();
   if (['next', 'back', 'go', 'slot'].includes(a)) for (const x of [...opened]) if (x.startsWith('q-') || x === 'odd') opened.delete(x);
   if (a === 'day') { const was = E.bakeDays(S), days = was.includes(+k) ? was.filter(d => d !== +k) : [...was, +k]; if (days.length) saveS({ days, bakeDate: null, once: null }); }
   if (su && /^su/.test(a)) {
@@ -621,18 +628,21 @@ document.addEventListener('click', e => {
   if (a === 'unstarter') saveS({ starter: null });
   if (a === 'odd' || a === 'warm' || a === 'unextra') oddly(a === 'odd' ? k : a, v, L);
   if (a === 'recount') saveB({ recount: !BK.recount });
-  if (a === 'wheel') { opened.add('q-wheel'); render(); const w = $('wheel'), v = mins ?? L[BK.i].timer; w.scrollTop = (v - 1) * ROW; w.focus({ preventScroll: true }); }
+  if (a === 'wheel') { opened.add('q-wheel'); render(); const w = $('wheel'), v = minsFor(L[BK.i]); w.scrollTop = (v - 1) * ROW; w.focus({ preventScroll: true }); }
   if (a === 'time' || a === 'until') {
-    const s = L[BK.i], w = $('wheel'), m = a === 'until' ? minsTo(+k) : w ? onWheel(w) : +(mins ?? k), phone = !!b.href;
-    if (IPHONE && !phone && v !== 'app' && S.clock !== 'app') return openTimer(m);
-    const go = () => { mins = null; opened.delete('q-wheel'); if ($('dlg').open) closeDlg(); startTimer(s, a === 'until' && !phone ? +k : now() + m * 60e3, phone); if (IPHONE && S.clock !== (phone || 'app')) saveS(phone ? SETUP : { clock: 'app' }); };
-    if (phone) { b.href = clockUrl(m); setTimeout(go); } else go(); // the link has to be there still when the phone follows it
+    const s = L[BK.i], w = $('wheel'), box = b.closest('#dlg'), m = a === 'until' ? minsTo(+k) : box ? +k : w ? onWheel(w) : +minsFor({ ...s, timer: k }), phone = !!b.href;
+    if (IPHONE && !phone && v !== 'app' && S.clock !== 'app') { if (a === 'time') keepPick(s, m); return openTimer(m); }
+    // The phone leaves the page with this tap and may not come back to it for a while, so all is saved now. Only the redraw waits, as the link has to
+    // be there still when the phone follows it
+    if (phone) { b.href = clockUrl(m); still = true; } begun = now();
+    const end = a === 'until' && !phone ? +k : now() + m * 60e3; noPick(); opened.delete('q-wheel'); startTimer(s, end, phone);
+    if (IPHONE && S.clock !== (phone || 'app')) saveS(phone ? SETUP : { clock: 'app' });
+    if (phone) setTimeout(() => { still = false; if ($('dlg').open) closeDlg(); render(); }); else if ($('dlg').open) closeDlg();
   }
   if (a === 'setup') return openClock(+k);
-  if (a === 'got') { b.closest('.set').classList.add('got'); saveS(k === 'app' ? { gotApp: true } : { gotCut: true }); }
-  if (a === 'ring') { if (k === 'phone' && !isSet() && S.clock !== true) return openClock(0); if (k === 'done') closeDlg(); saveS(k === 'app' ? { clock: 'app', ...(S.clock === true ? { gotApp: true, gotCut: true } : {}) } : SETUP); }
-  if (a === 'here') { const { [L[BK.i].id]: _, ...phone } = BK.phone || {}; saveB({ phone }); saveS({ clock: null, gotApp: false, gotCut: false }); sound(); awake(); toast('This app rings instead'); }
-  if (a === 'stop') { const id = k || L[BK.i].id, q = isPhone(BK, id) && BK.timers[id] > now(); endTimer(slot, id); if (q) toast('Stop it in the Clock app too'); }
+  if (a === 'got') { b.closest('.set').classList.add('got'); saveS(k === 'app' ? { gotApp: true } : SETUP); }
+  if (a === 'ring') { if (k === 'again') return openClock(0, true); if (k === 'phone' && !isSet() && S.clock !== true) return openClock(0); if (k === 'done') closeDlg(); saveS(k === 'app' ? { clock: 'app', ...(S.clock === true ? { gotApp: true, gotCut: true } : {}) } : SETUP); }
+  if (a === 'stop' && now() - begun > 700) { const id = k || L[BK.i].id, q = isPhone(BK, id) && BK.timers[id] > now(); endTimer(slot, id); if (q) toast('Stop it in the Clock app too'); }
   if (a === 'quiet') hush();
   if (a === 'trial') { trial = { t: now() + 20e3 }; sound(); awake(); render(); }
   if (a === 'notrial') { trial = null; sound(); render(); }
