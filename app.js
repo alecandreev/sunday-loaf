@@ -315,9 +315,9 @@ function recipe() {
   if ((s.cold || s.chilled) && BK.mode !== 'same' && !(s.chilled && done[s.id])) extra += BK.loaves === 2 ? `<div class="set"><div><b>Baking only one now?</b><br><span class="soft small">The other can wait in the fridge for up to two days</span></div><button data-a="save">Save the other</button></div>` : `<div class="set"><div><b>Not baking it yet?</b></div><button data-a="save">Save for later</button></div>`;
   if (s.kind === 'fold' && D.late) extra += say('late', 'The dough has been out a long time', 'If it is soft and full of bubbles, it has risen too far, and folding won’t bring it back. Go on to shaping, or bake it in a tin.');
   const ring = s.timer || (s.foldstep && !done[s.id] && tick);
-  if (s.timer) extra += `<div class="timer">${tick ? `<div>${s.tl ? `<b>${s.tl}</b>` : ''}<div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">Ends at ${hm(tick)}</span></div><button data-a="stop">Clear</button>` : `<div>${s.tl ? `<b>${s.tl}</b>` : ''}${opened.has('q-wheel') ? wheel(mins ?? s.timer) : `<button class="num len" id="len" data-a="wheel" aria-label="${mins ?? s.timer} minutes. Change it">${mins ?? s.timer} min<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></button>`}</div><button data-a="time:${s.timer}">Start timer</button>`}</div>`;
-  // Another app that plays sound stops ours, and a web page can't set the phone's own alarm. So say it while there is time
-  if (tick && tick > now() && matchMedia('(pointer:coarse)').matches) extra += `<div class="set"><div><b>Watching a video meanwhile?</b><br><span class="soft small">It stops this bell. A timer from Siri rings anyway</span></div></div>`;
+  if (s.timer) extra += `<div class="timer">${tick ? `<div>${s.tl ? `<b>${s.tl}</b>` : ''}<div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">Ends at ${hm(tick)}</span></div><button data-a="stop">Clear</button>` : `<div>${s.tl ? `<b>${s.tl}</b>` : ''}${opened.has('q-wheel') ? wheel(mins ?? s.timer) : `<button class="num len" id="len" data-a="wheel" aria-label="${mins ?? s.timer} minutes. Change it">${mins ?? s.timer} min<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></button>`}</div>${S.clock && IPHONE ? `<a class="btn" id="clockgo" href="${clockUrl(mins ?? s.timer)}" data-a="time:${s.timer}">Start timer</a>` : `<button data-a="time:${s.timer}">Start timer</button>`}`}</div>`;
+  // Another app that plays sound stops ours, and a web page can't set the phone's own alarm. On an iPhone a shortcut can
+  if (s.timer && IPHONE) extra += S.clock ? `<div class="set"><div><b>The iPhone’s timer is on</b><br><span class="soft small">Start timer starts that one too. Stop it in the Clock app</span></div><button data-a="clockoff">Turn off</button></div>` : `<div class="set"><div><b>Watching a video meanwhile?</b><br><span class="soft small">It stops this bell. The iPhone’s own timer rings anyway</span></div><button data-a="clock">Use it</button></div>`;
   if (ring && !S.rang) extra += trial ? `<div class="set"><div><b>Lock the phone now</b><br><span class="soft small">It rings in a moment</span></div><button data-a="notrial">Cancel</button></div>` : `<div class="set"><div><b>Try the bell with the screen off</b><br><span class="soft small">Tap, then lock the phone. It rings after 20 seconds</span></div><button data-a="trial">Try it</button></div>`;
   for (const x of running()) if (x.k === slot && x.id !== s.id && x.t > now()) extra += `<div class="timer"><div><b>${timerName(x)}</b><div class="num" data-end="${x.t}">${left(x.t)}</div><span class="soft small">Ends at ${hm(x.t)}</span></div><button data-a="stop:${x.id}">Clear</button></div>`;
   if (s.result) res += `<div class="pick">${Recipe.RESULTS.map(r => `<button data-a="res:${r[0]}" aria-pressed="${BK.res === r[0]}">${r[1]}</button>`).join('')}${cloud ? `<textarea id="say-${slot}" rows="1" maxlength="600" placeholder="Or in your own words" aria-label="Your bread in your own words">${esc(BK.say)}</textarea>` : ''}</div>${BK.res ? (r => r ? say('res-' + r[0], nextRise(r), r[4]) : '')(Recipe.RESULTS.find(r => r[0] === BK.res)) : ''}`;
@@ -421,7 +421,18 @@ const go = t => { tab = t; if (location.hash !== '#' + t) history.replaceState(n
 let mins = null; const ROW = 44, MAX = 180;
 const wheel = v => `<div class="wheel" id="wheel" tabindex="0" role="slider" aria-label="Minutes" aria-valuemin="1" aria-valuemax="${MAX}" aria-valuenow="${v}">${Array.from({ length: MAX }, (_, i) => `<div class="num">${i + 1} min</div>`).join('')}</div>`;
 const onWheel = w => Math.max(1, Math.min(MAX, Math.round(w.scrollTop / ROW) + 1));
-document.addEventListener('scroll', e => { if (e.target.id !== 'wheel') return; mins = onWheel(e.target); e.target.setAttribute('aria-valuenow', mins); }, true);
+document.addEventListener('scroll', e => { if (e.target.id !== 'wheel') return; mins = onWheel(e.target); if ($('clockgo')) $('clockgo').href = clockUrl(mins); e.target.setAttribute('aria-valuenow', mins); }, true);
+// ---------- the iPhone's own timer, through the shortcut SundayLoaf.shortcut. Off until it is turned on under a timer (settings.clock)
+// Inside Claude only web links open, so there the link goes by timer.html on the website, which starts the shortcut
+const SITE = 'https://alecandreev.github.io/sunday-loaf/', IPHONE = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const clockUrl = m => cloud ? `${SITE}timer.html#${m}` : `shortcuts://run-shortcut?name=SundayLoaf&input=text&text=${m}`;
+function openClock() {
+  $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>Ring with the iPhone’s timer</h2>
+  <div class="set"><div><b>1. Add the shortcut</b><br><span class="soft small">Only the first time</span></div><a class="btn" href="${SITE}SundayLoaf.shortcut">Add it</a></div>
+  <div class="set"><div><b>2. Turn it on</b><br><span class="soft small">Then Start timer also starts the iPhone’s timer</span></div></div>
+  <div class="btns"><button type="button" class="go" data-a="clockon">Turn on</button><button type="button" data-a="close">Cancel</button></div></form>`;
+  draft = null; if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
+}
 // ---------- timers that ring
 // A phone puts a web page to sleep when its screen turns off, but not a sound that is already playing. So starting a timer starts
 // one long sound: silence until the time is up, then the bell. It is made here, no sound file. Only a tap may start it.
@@ -577,7 +588,10 @@ document.addEventListener('click', e => {
   if (a === 'until') startTimer(L[BK.i], +k);
   if (a === 'recount') saveB({ recount: !BK.recount });
   if (a === 'wheel') { opened.add('q-wheel'); render(); const w = $('wheel'), v = mins ?? L[BK.i].timer; w.scrollTop = (v - 1) * ROW; w.focus({ preventScroll: true }); }
-  if (a === 'time') { const w = $('wheel'), m = w ? onWheel(w) : mins ?? k; mins = null; opened.delete('q-wheel'); startTimer(L[BK.i], now() + m * 60e3); }
+  if (a === 'time') { const w = $('wheel'), m = w ? onWheel(w) : mins ?? k, go = () => { mins = null; opened.delete('q-wheel'); startTimer(L[BK.i], now() + m * 60e3); };
+    if (b.href) { b.href = clockUrl(m); setTimeout(go); } else go(); } // the link has to be there still when the phone follows it
+  if (a === 'clock') return openClock();
+  if (a === 'clockon' || a === 'clockoff') { if (a === 'clockon') closeDlg(); saveS({ clock: a === 'clockon' }); }
   if (a === 'stop') endTimer(slot, k || L[BK.i].id);
   if (a === 'quiet') hush();
   if (a === 'trial') { trial = { t: now() + 20e3 }; sound(); awake(); render(); }
