@@ -1,10 +1,11 @@
 // The recipe, written for the kitchen: only what you need while your hands are in the dough.
 // Source: The Bread Code's video, checked against his book and other sources. Deviations are listed in NOTES.md, not shown in the app.
 (function (root) {
-  const g = n => n + ' g';
+  const g = n => n + ' g', span = h => (h = Math.abs(h), h === .5 ? 'half an hour' : h === 1 ? 'an hour' : h + ' hours');
   function steps(b, a, E) {
-    const two = b.loaves === 2, warm = b.spot === 'warm', T = b.dough, rise = E.rise(T, b.adj || 0);
-    const mm = r => Math.round(30 * (1 + r / 100));
+    const two = b.loaves === 2, warm = b.spot === 'warm', T = b.dough, rise = E.rise(T);
+    // Something one can see in the glass, no measuring
+    const [goal, grown] = rise < 38 ? ['about a third higher', 'has grown by about a third'] : rise < 63 ? ['half as high again', 'has grown by about half'] : rise < 88 ? ['almost twice as high', 'has almost doubled'] : ['twice as high', 'has doubled'];
     const L = [];
     const add = (id, title, o) => L.push({ id, title, ...o });
 
@@ -39,7 +40,7 @@
     add('sample', 'Take a sample', { vid: 765, temp: true, do: [
       'Press a bit of dough flat in a narrow glass',
       'Mark the height',
-      `Mark the goal, ${rise}% higher (30 mm becomes ${mm(rise)} mm)`,
+      `Mark the goal by eye, ${goal}`,
       'Keep the glass next to the dough'] });
 
     add('round', 'Make it round', { vid: 863, temp: true, do: [
@@ -54,7 +55,8 @@
       b.eve ? 'Cover it and leave it on the counter for the night' : 'Flat again within the hour? Fold once more'] });
 
     add('bulk', 'Let it rise', { bulk: true, temp: true, do: [
-      `Wait until the sample has grown ${rise}% (30 mm becomes ${mm(rise)} mm)`,
+      b.adj < 0 ? `Go on just before the sample ${grown}` : `Wait until the sample ${grown}`,
+      ...(b.adj > 0 ? [`Then give it ${span(E.shift(T, a.pct, b.adj))} more`] : []),
       'The dough is puffy, wobbles and has bubbles at the edges',
       ...(b.colds?.length ? ['The middle may still be cold from the fridge'] : [])] });
 
@@ -136,8 +138,8 @@
   }
   const RESULTS = [
     ['good', 'Even holes, good height', 0, 'Same again next time'],
-    ['under', 'Dense, with a few huge holes', 10, 'Next goal: 10% higher', 'It rose too little. Also check that the starter had doubled.'],
-    ['over', 'Flat, with tiny holes all over', -10, 'Next goal: 10% lower', 'It rose too long.'],
+    ['under', 'Dense, with a few huge holes', 10, '', 'It rose too little. Also check that the starter had doubled.'],
+    ['over', 'Flat, with tiny holes all over', -10, '', 'It rose too long.'],
     ['hot', 'Big holes just under the crust', 0, 'Next time: 220 °C', 'The crust probably set too early. Keep the lid on for the full 30 minutes.']];
   const EARLY = ['knead', 'rest2', 'sample', 'round', 'fold'], REST = ['rest1', ...EARLY, 'bulk', 'divide', 'shape'];
   const SPLIT = ['proof', 'score', 'lid1', 'open1', 'heat2'];
@@ -153,5 +155,5 @@
     if (SPLIT.includes(id) && b.loaves === 2) o.push(['save', id === 'heat2' ? 'I’ll bake loaf 2 another day' : 'Save loaf 2 for another day']);
     return o;
   }
-  root.Recipe = { steps, options, RESULTS };
+  root.Recipe = { steps, options, RESULTS, span };
 })(typeof module === 'object' ? module.exports : window);

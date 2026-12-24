@@ -50,7 +50,9 @@
   // The Sourdough Journey: dough temperature -> rise at which to stop, and hours with 20% starter
   const RISE = [[18, 100], [19, 95], [20, 85], [21, 75], [22, 65], [23, 55], [24, 50], [25, 40], [26, 30], [27, 30]];
   const HOURS = [[10, 45], [14, 28], [16, 21.5], [18, 16.5], [19, 16], [20, 14], [21, 12], [22, 10], [23, 8], [24, 7], [25, 6], [26, 5.5], [27, 5.5]];
-  const rise = (T, adj = 0) => Math.max(25, Math.min(100, Math.round((lerp(RISE, T) + adj) / 5) * 5));
+  const rise = T => Math.round(lerp(RISE, T) / 5) * 5;
+  // What the last breads taught, as time: adj 10 is one notch longer, -10 one shorter. A notch is about a seventh of the rise, in half hours.
+  const shift = (T, pct, adj) => (adj || 0) / 10 * Math.max(.5, Math.round(bulkHours(T, pct) / 7 * 2) / 2);
   const rawHours = (T, pct) => lerp(HOURS, T) * lerp([[5, 1.9], [10, 1.4], [20, 1], [30, .8], [40, .65]], pct);
   const bulkHours = (T, pct) => Math.round(rawHours(T, pct) * 2) / 2;
   // Mixed in the evening the dough has the whole night, about 10 to 13 hours, on the counter
@@ -86,7 +88,7 @@
   function dough(b, now) {
     const d = b.done || {}, m0 = b.mixAt || d.mix, colds = b.colds || [], x = (b.extra || []).filter(k => k.kind === 'fold' && d[k.id]);
     const lag = colds.reduce((s, c) => s + coldLag(Math.max(0, c.end - c.t) / H), 0), C = colds.reduce((s, c) => s + Math.max(0, c.end - c.t) / H, 0);
-    const need = bulkHours(b.dough, b.a.pct), read = (b.temps || []).length ? b.temps[b.temps.length - 1] : null, risen = !m0 ? null : read ? risenAt(b, m0) : m0 + (need + lag) * H;
+    const need = bulkHours(b.dough, b.a.pct), read = (b.temps || []).length ? b.temps[b.temps.length - 1] : null, more = shift(b.dough, b.a.pct, b.adj), risen = !m0 ? null : (read ? risenAt(b, m0) : m0 + (need + lag) * H) + more * H;
     const cur = b.cold ? Math.max(0, now - b.cold.t) / H : 0, leftH = risen ? Math.max(0, risen + coldLag(cur) * H - now) / H : null;
     // Next fold: 2 hours after the dough was last handled, sooner when extra rounds already did some of the work
     const last = Math.max(d.round || 0, ...x.map(k => d[k.id]), ...colds.map(c => c.end - (c.end - c.t > 1.5 * H ? 0 : H))), wait = (b.eve ? [.75, .5, .5] : [2, 1.5, 1])[Math.min(x.length, 2)] * (b.eve ? 1 : read ? Math.max(.75, Math.min(2, Math.sqrt(lerp(HOURS, read.T) / 7))) : 1);
@@ -295,5 +297,5 @@
     return { level: st.usedSince ? Math.min(level, .3) : level, f, text, peakAt: st.feed.t + p * H, fedAt: st.feed.guess ? null : st.feed.t, low: st.usedSince };
   }
 
-  root.Engine = { H, DAY, DMI, at, ymd, fromYmd, outdoor, kitchenEst, kitchen, peak, pickRatio, rise, bulkHours, dough, coldLag, starterPct, isEve, amounts, derive, usedBefore, target, bakeDays, nextDay, hyd, plan, activity };
+  root.Engine = { H, DAY, DMI, at, ymd, fromYmd, outdoor, kitchenEst, kitchen, peak, pickRatio, rise, shift, bulkHours, dough, coldLag, starterPct, isEve, amounts, derive, usedBefore, target, bakeDays, nextDay, hyd, plan, activity };
 })(typeof module === 'object' ? module.exports : window);

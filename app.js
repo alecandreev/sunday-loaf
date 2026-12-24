@@ -211,7 +211,7 @@ function starterPage() {
    <div class="set"><div><b>Starter</b><br><span class="soft small">Stiff has half as much water</span></div>${seg('type', [['regular', 'Regular'], ['stiff', 'Stiff']], S.type || 'regular')}</div>
    <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.T === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.T))}</div>
    <div class="set"><div><b>I mix the dough in the</b></div>${seg('mix', MIX, S.mix || 'morning')}</div>
-   ${(M => `<div class="set"><div><b>Time to mix the dough</b></div>${M[0]}</div><div class="set"><div><b>Feed for the dough</b><br><span class="soft small">${E.isEve(S) ? 'The same morning' : 'The evening before'}</span></div>${M[1]}</div>`)(E.isEve(S) ? [stepper('mixEve', clock(S.mixEve)), stepper('morning', clock(S.morning))] : [stepper('morning', clock(S.morning)), stepper('evening', clock(S.evening))])}${p.daily ? '' : `<div class="set"><div><b>Usual feeding time</b></div>${stepper('feed', clock(S.feed ?? S.morning))}</div>`}`)}
+   ${(M => `<p class="soft small">These times decide when the plan tells you what to do.</p><div class="set"><div><b>Mix the dough</b><br><span class="soft small">The day before the bread</span></div>${M[0]}</div><div class="set"><div><b>${p.daily ? 'Feed for the next dough' : 'Big feed for the dough'}</b><br><span class="soft small">${E.isEve(S) ? 'The morning you mix' : 'The evening before you mix'}</span></div>${M[1]}</div>`)(E.isEve(S) ? [stepper('mixEve', clock(S.mixEve)), stepper('morning', clock(S.morning))] : [stepper('morning', clock(S.morning)), stepper('evening', clock(S.evening))])}${p.daily ? '' : `<div class="set"><div><b>Other feeds</b><br><span class="soft small">The days before the big feed</span></div>${stepper('feed', clock(S.feed ?? S.morning))}</div>`}`)}
   ${fold('log', 'Diary', evs[0] ? `${evs.length > 1 ? 'What you have done, newest first' : EVT(evs[0])}` : 'Nothing yet', (evs.length ? `<ul class="tl log">${evs.slice(0, showAll ? 120 : 6).map(e => `<li><time>${dname(e.t)}<br><span class="soft small">${hm(e.t)}</span></time><div>${EVT(e)}</div><button data-a="edit:${esc(e.id)}">Edit</button></li>`).join('')}</ul>${evs.length > 6 && !showAll ? '<button data-a="all">Show older</button>' : ''}` : '<p class="soft">It fills in by itself as you feed the starter and follow the recipe.</p>') + (p.st.loc ? '<p class="soft small">The recipe adds the starter it uses. Took some for pancakes or a friend? <button class="txt" style="min-height:0;padding:0" data-a="dlg:used">Add it here</button></p>' : ''))}
   </div></section>`;
 }
@@ -223,9 +223,9 @@ const stepper = (k, t) => `<div class="step"><button id="m-${k}" data-a="dec:${k
 // ---------- recipe side
 const conf = () => ({ wet: S.wet || 0, loaves: S.loaves, kitchenT: E.kitchen(S, now()), flour: S.flour, starter: S.starter, type: S.type, eve: E.isEve(S) }), spot = () => E.isEve(S) ? 'counter' : S.spot;
 const table = a => `<div class="grams">${[[a.flour, 'flour'], [a.water, 'water'], [a.starter, 'starter'], [a.salt, 'salt']].map(([v, k]) => `<div><b>${v} g</b><span>${k}</span></div>`).join('')}</div>`;
-// What an answer means for the next dough, in numbers one can see on the glass
+// What an answer means for the next dough, as time
 const bend = r => Math.max(-20, Math.min(20, (S.adj || 0) + r[2]));
-const nextRise = r => { if (!r[2]) return r[3]; const a = E.rise(BK.dough, BK.adj || 0), b = E.rise(BK.dough, bend(r)); return a === b ? 'The next dough rises the same, it can’t go further' : `Let the next dough rise ${b > a ? 'more' : 'less'}: ${b}% instead of ${a}%`; };
+const nextRise = r => { if (!r[2]) return r[3]; return bend(r) === (S.adj || 0) ? 'The next dough gets the same time, it can’t go further' : `The next dough rises ${Recipe.span(E.shift(BK.dough, BK.a.pct, 10))} ${r[2] > 0 ? 'longer' : 'shorter'}`; };
 // Claude reads what was written about the last bread and answers in notes/<bake>. The answer belongs to the bake after it
 let BREADS = [], NOTES = [], cloud = false;
 const memo = () => { const b = BREADS[0], n = b && NOTES.find(n => n.id === b.id); return n?.text ? n : null; };
@@ -238,7 +238,7 @@ function openNote() {
 function recipe() {
   const on = SLOTS.filter(live), kr = keptRows(1), saved = kr ? `<section class="part tint"><div class="in"><h2>In the fridge</h2><div class="rows">${kr}</div></div></section>` : '', sw = on.length < 2 ? '' : `<div class="in sw"><div class="seg" role="group" aria-label="Which dough">${on.map(k => `<button data-a="slot:${k}" aria-pressed="${k === slot}">${doughName(BKS[k])}</button>`).join('')}</div></div>`;
   if (!BK) {
-    const c = conf(), a = E.amounts(c), d = spot() === 'warm' ? 24 : c.kitchenT, h = E.bulkHours(d, a.pct);
+    const c = conf(), a = E.amounts(c), d = spot() === 'warm' ? 24 : c.kitchenT, h = E.bulkHours(d, a.pct) + E.shift(d, a.pct, S.adj);
     return sw + `<div class="hero with"><div class="in"><div class="top"><span>Recipe</span>${noteBtn()}</div><div class="say"><h1>${S.loaves === 2 ? 'Two loaves' : 'One loaf'} for a ${deg(c.kitchenT)} kitchen</h1></div>${bakeArt.html()}<div class="wide">${table(a)}<p>About ${h} hours to rise, then ${S.mode === 'same' ? '1 to 3 hours more' : c.eve ? 'at least 8 hours in the fridge' : 'a night in the fridge'}</p><div class="row"><button class="go" data-a="begin">Start baking</button></div></div></div></div>
     ${saved}<section><div class="in"><h2>This time</h2><div class="rows">
     <div class="set"><div><b>Loaves</b></div>${seg('loaves', [[1, '1'], [2, '2']], S.loaves)}</div>
@@ -248,7 +248,7 @@ function recipe() {
     <div class="set"><div>${q('protein', 'Protein in the flour', 'It’s on the bag. More protein holds more water.')}</div>${seg('flour', [['low', 'Under 10%'], ['mid', '10–12%'], ['high', 'Over 12%']], S.flour)}</div>
     ${c.eve ? say('overnight', 'Rises overnight on the counter') : `<div class="set"><div>${q('spot', 'Rises in', `Warm spot: in the oven, switched off, with the light on.${c.kitchenT < 22 ? ` On the counter it takes about ${E.bulkHours(c.kitchenT, a.pct)} hours.` : ''}`)}</div>${seg('spot', [['warm', 'Warm spot'], ['counter', 'Counter']], S.spot)}</div>`}
     <div class="set"><div><b>Bake it</b></div>${seg('mode', c.eve ? [['night', 'From the fridge'], ['same', 'Without fridge']] : [['night', 'Next day'], ['same', 'Same day']], S.mode || 'night')}</div>
-    ${S.adj ? `<div class="set"><div><b>The dough rises ${E.rise(d, S.adj)}%</b><br><span class="soft small">Usually ${E.rise(d)}%, changed after your last bread</span></div><button data-a="unadj">Reset</button></div>` : ''}</div></div></section>
+    ${S.adj ? `<div class="set"><div><b>Rises ${Recipe.span(E.shift(d, a.pct, S.adj))} ${S.adj > 0 ? 'longer' : 'shorter'}</b><br><span class="soft small">Because of your last bread</span></div><button data-a="unadj">Reset</button></div>` : ''}</div></div></section>
     <section><div class="in">${fold('steps', 'All steps', '', `<ol class="do">${Recipe.steps({ ...S, spot: spot(), eve: c.eve, dough: d, mode: S.mode || 'night' }, a, E).slice(0, -1).map(s => `<li>${s.title}${s.time || s.timer ? ` <span class="soft small">${s.time || (s.timer >= 60 ? s.timer / 60 + ' h' : s.timer + ' min')}</span>` : ''}</li>`).join('')}</ol>`)}<p class="soft small">Based on <a href="https://youtu.be/msqU-ylXWUs">The Bread Code’s recipe</a>.</p></div></section>`;
   }
   const L = Recipe.steps(BK, BK.a, E), i = Math.min(BK.i, L.length - 1), s = L[i], done = BK.done || {}, tick = (BK.timers || {})[s.id];
@@ -526,7 +526,7 @@ document.addEventListener('click', e => {
   if (a === 'quit') open('quit');
   if (a === 'finish') {
     clearTimeout(typing); const r = Recipe.RESULTS.find(r => r[0] === BK.res), said = ($('say-' + slot)?.value ?? BK.say ?? '').trim(), { timers, i, on, logged, touched, hold: _h, nt, ...all } = BK;
-    store.set('bakes/' + rid(), JSON.parse(JSON.stringify({ ...all, t: now(), started: BK.t, res: BK.res || null, adj: BK.adj || 0, rise: E.rise(BK.dough, BK.adj || 0), wet: S.wet || 0, flour: S.flour, say: said }))); if (r?.[2]) saveS({ adj: bend(r) }); endBK(); toast(said ? 'Enjoy the bread. A note will be ready for the next one' : 'Enjoy the bread'); go('starter'); }
+    store.set('bakes/' + rid(), JSON.parse(JSON.stringify({ ...all, t: now(), started: BK.t, res: BK.res || null, adj: BK.adj || 0, shift: E.shift(BK.dough, BK.a.pct, BK.adj), wet: S.wet || 0, flour: S.flour, say: said }))); if (r?.[2]) saveS({ adj: bend(r) }); endBK(); toast(said ? 'Enjoy the bread. A note will be ready for the next one' : 'Enjoy the bread'); go('starter'); }
 });
 // Earliest time the dough can have gone into the fridge: after the last thing done to it
 const D0 = () => Math.max(BK.mixAt || 0, ...Object.values(BK.done || {}), ...(BK.colds || []).map(c => c.end));
