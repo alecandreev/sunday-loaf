@@ -86,7 +86,7 @@ function saveLoaf(L) {
 }
 const keptLine = b => { const D = E.dough(b, now()); return !D.shaped ? '' : now() > D.bakeTo ? 'Bake it as soon as you can' : now() < D.bakeFrom ? `Ready to bake from ${when(D.bakeFrom)}` : `Bake it before ${when(D.bakeTo)}`; };
 const keptRows = () => waiting().map(k => `<div class="set"><div><b>${breadName(BKS[k])}</b><br><span class="soft">${keptLine(BKS[k])}</span></div><button data-a="bakeit:${k}">Bake it</button></div>`).join('');
-const span = (a, b) => dayDiff(a) === dayDiff(b) ? `${hm(near(a))} and ${when(b)}` : `${when(a)} and ${when(b)}`;
+const span = (a, b) => dayDiff(a) === dayDiff(b) ? `${hm(near(a))} and ${when(b)}` : `${when(a)}${dayDiff(a) ? '' : ' today'} and ${when(b)}`;
 const when = t => `${hm(near(t))}${dayDiff(t) ? ' ' + long(t) : ''}`;
 const saveB = o => { if (!ready) return; BK = BKS[slot] = { ...BK, ...o }; store.set('state/' + slot, BK); render(); };
 const rid = () => now().toString(36) + Math.random().toString(36).slice(2, 7);
