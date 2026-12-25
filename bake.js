@@ -169,9 +169,9 @@ const lift = e => {
 document.addEventListener('pointerup', lift); document.addEventListener('pointercancel', lift);
 
 // Which scene belongs to which step
-const MAP = { ready: 'ready', weigh: 'weigh', jar: 'jarlow', mix: 'mix', rest1: 'rest', knead: 'knead', rest2: 'stretch', sample: 'sample', round: 'round', fold: 'fold', bulk: 'bulk', divide: 'divide', shape: 'shape', proof: 'poke', fridge: 'cold', heat: 'heat', heat2: 'heat', score: 'score', cool: 'cool', result: 'result', night: 'sleep' };
+const MAP = { ready: 'ready', weigh: 'weigh', jar: 'jarlow', mix: 'mix', rest1: 'rest', knead: 'knead', rest2: 'rest', test: 'stretch', rest3: 'rest', sample: 'sample', round: 'round', fold: 'fold', bulk: 'bulk', divide: 'divide', shape: 'shape', proof: 'poke', fridge: 'cold', heat: 'heat', heat2: 'heat', score: 'score', cool: 'cool', result: 'result', night: 'sleep' };
 function scene(s, b) {
-  const tin = b.tin ? 'tin' : '', id = s.id, k = s.added ? { fold: 'fold', relax: 'rest', wait: 'ready' }[s.kind] : MAP[id];
+  const tin = b.tin ? 'tin' : '', id = s.id, k = s.added ? { fold: 'fold', foldrest: 'rest', relax: 'rest', wait: 'ready' }[s.kind] : MAP[id];
   if (/^lid/.test(id)) return tin ? ['tinbake', 'raw'] : ['lid', '']; if (/^open/.test(id)) return tin ? ['tinbake', ''] : ['open', ''];
   if (tin && (k === 'shape' || k === 'heat')) return ['poke', tin]; return [k || 'loaf', tin];
 }

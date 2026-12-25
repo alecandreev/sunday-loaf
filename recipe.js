@@ -5,8 +5,8 @@
   function steps(b, a, E) {
     const two = b.loaves === 2, warm = b.spot === 'warm', T = b.dough, rise = E.rise(T);
     // Something one can see in the glass, no measuring
-    const [goal, grown] = rise < 38 ? ['a third higher', 'has grown by about a third'] : rise < 63 ? ['one and a half times as high', 'has grown by about half'] : rise < 88 ? ['almost twice as high', 'has almost doubled'] : ['twice as high', 'has doubled'];
-    // `first` = what happens before `do`, shown above it together with the timer
+    const [goal, grown] = rise < 38 ? ['a third higher. 3 cm becomes 4 cm', 'has grown by about a third'] : rise < 63 ? ['1½ times as high. 2 cm becomes 3 cm', 'has grown by about half'] : rise < 88 ? ['almost double the height. 4 cm becomes 7 cm', 'has almost doubled'] : ['double the height. 2 cm becomes 4 cm', 'has doubled'];
+    // A wait and the thing you do after it are always two steps
     const sides = ['With wet hands, lift one side up and fold it over the middle', 'Do the same with the other three sides'], L = [];
     const add = (id, title, o) => L.push({ id, title, ...o });
 
@@ -34,7 +34,9 @@
       'Stop when it is elastic and lifts in one piece',
       'Tears or stays like batter? Use “Not going to plan?”'] });
 
-    add('rest2', 'Rest, then test', { vid: 750, timer: 15, tl: 'Rest', first: 'Cover it and leave it', do: [
+    add('rest2', 'Rest', { timer: 15, tl: 'Rest', do: ['Cover the bowl and leave it'] });
+
+    add('test', 'Test the dough', { vid: 750, do: [
       'Stretch a small piece of the dough',
       'Almost see-through? Go on',
       'Tears at once? Knead 2 to 3 minutes more'] });
@@ -52,12 +54,13 @@
       'Put it back in the bowl and cover it',
       warm ? 'Put bowl and glass in a warm place, about 25 °C' : 'Leave bowl and glass on the counter'] });
 
-    add('fold', 'Rest, then fold', { vid: 927, foldstep: true, temp: true, first: 'Leave it covered. It slowly spreads out', do: [
+    add('rest3', 'Let it rest', { foldwait: true, temp: true, do: ['Leave it covered', 'It slowly spreads out flat, that is fine'] });
+
+    add('fold', 'Stretch and fold', { vid: 927, foldstep: true, do: [
       ...sides,
-      b.eve ? 'Cover it and leave it on the counter for the night' : 'Cover it again'] });
+      ...(b.eve ? ['Cover it and leave it on the counter for the night'] : ['Cover it again', 'Flat again after an hour? Fold it once more'])] });
 
     add('bulk', 'Let it rise', { bulk: true, temp: true, do: [
-      ...(b.eve ? [] : ['Spread out flat within the first hour? Fold it once more']),
       b.adj < 0 ? `Go on just before the sample ${grown}` : `Wait until the sample ${grown}`,
       ...(b.adj > 0 ? [`Then give it ${span(E.shift(T, a.pct, b.adj))} more`] : []),
       'The dough is puffy, wobbles and has bubbles at the edges',
@@ -129,16 +132,17 @@
     let n = 0;
     for (const x of b.extra || []) {
       const at = L.findIndex(s => s.id === x.at), k = x.kind === 'fold' ? ++n : 0; if (at < 0) continue;
-      L.splice(at, 0, { id: x.id, added: true, kind: x.kind, ...(x.kind === 'fold' ? { title: `Extra fold ${k}`, temp: true, timer: 30, tl: 'Rest', first: 'Cover it and leave it', do: [
-        ...sides, 'Stop if it starts to tear',
-        ...(k === 2 ? [`Still like batter? Fold in ${20 * b.loaves} g flour`] : []),
-        ...(k >= 3 ? ['Still not firm? Go on, and bake it in a loaf tin'] : [])] }
-        : x.kind === 'relax' ? { title: 'Let it relax', timer: 20, tl: 'Rest', do: ['Cover it and leave it 20 minutes', 'Use a little more flour, then try again', 'Still slack? Cool it in the fridge for an hour'] }
+      if (x.kind === 'fold') { L.splice(at, 0, { id: x.id + 'r', of: x.id, added: true, kind: 'foldrest', title: `Rest before extra fold ${k}`, timer: 30, tl: 'Rest', do: ['Cover it and leave it'] },
+        { id: x.id, of: x.id, added: true, kind: 'fold', title: `Extra fold ${k}`, do: [
+          ...sides, 'Stop if it starts to tear',
+          ...(k === 2 ? [`Still like batter? Fold in ${20 * b.loaves} g flour`] : []),
+          ...(k >= 3 ? ['Still not firm? Go on, and bake it in a loaf tin'] : [])] }); continue; }
+      L.splice(at, 0, { id: x.id, of: x.id, added: true, kind: x.kind, ...(x.kind === 'relax' ? { title: 'Let it relax', timer: 20, tl: 'Rest', do: ['Cover it and leave it 20 minutes', 'Use a little more flour, then try again', 'Still slack? Cool it in the fridge for an hour'] }
         : { title: 'Wait for the starter', timer: 60, tl: 'Wait', do: ['Put the jar somewhere warm, around 25 °C', 'Look again in an hour', 'Nothing after three hours? Feed it and wait until it has doubled'] }) });
     }
     // What to do when its timer rings
-    const UP = { rest1: 'Time to knead', knead: 'Stop kneading', rest2: 'Test the dough', fold: 'Fold the dough', divide: 'Shape the breads', proof: 'See if the dough is ready', heat: b.tin ? 'The oven is hot' : 'The pot is hot', heat2: 'The pot is hot', lid: b.tin ? 'Take the foil off' : 'Take the lid off', open: 'The bread is done baking', cool: 'The bread is ready to cut', relax: 'Try shaping again', wait: 'Look at the starter' };
-    for (const s of L) if (s.timer || s.id === 'fold') { const one = /^Bread \d: /.exec(s.title)?.[0] || '', id = s.id.replace(/\d$/, ''); s.up = one + (one && id === 'open' ? 'Done baking' : UP[s.kind] || UP[s.id] || UP[id]); }
+    const UP = { rest1: 'Time to knead', knead: 'Stop kneading', rest2: 'Test the dough', rest3: 'Fold the dough', foldrest: 'Fold the dough', divide: 'Shape the breads', proof: 'See if the dough is ready', heat: b.tin ? 'The oven is hot' : 'The pot is hot', heat2: 'The pot is hot', lid: b.tin ? 'Take the foil off' : 'Take the lid off', open: 'The bread is done baking', cool: 'The bread is ready to cut', relax: 'Try shaping again', wait: 'Look at the starter' };
+    for (const s of L) if (s.timer || s.foldwait) { const one = /^Bread \d: /.exec(s.title)?.[0] || '', id = s.id.replace(/\d$/, ''); s.up = one + (one && id === 'open' ? 'Done baking' : UP[s.kind] || UP[s.id] || UP[id]); }
     return L;
   }
   const RESULTS = [
@@ -146,7 +150,7 @@
     ['under', 'Dense, with a few huge holes', 10, '', 'It rose too little. Also check that the starter had doubled.'],
     ['over', 'Flat, with tiny holes all over', -10, '', 'It rose too long.'],
     ['hot', 'Big holes just under the crust', 0, 'Next time: 220 °C', 'The crust probably set too early. Keep the lid on for the full 30 minutes.']];
-  const EARLY = ['knead', 'rest2', 'sample', 'round', 'fold'], REST = ['rest1', ...EARLY, 'bulk', 'divide', 'shape'];
+  const EARLY = ['knead', 'rest2', 'test', 'sample', 'round', 'rest3', 'fold'], REST = ['rest1', ...EARLY, 'bulk', 'divide', 'shape'];
   const SPLIT = ['proof', 'score', 'lid1', 'open1', 'heat2'];
   function options(s, b) {
     const o = [], id = s.id;
