@@ -5,8 +5,9 @@
   function steps(b, a, E) {
     const two = b.loaves === 2, warm = b.spot === 'warm', T = b.dough, rise = E.rise(T);
     // Something one can see in the glass, no measuring
-    const [goal, grown] = rise < 38 ? ['about a third higher', 'has grown by about a third'] : rise < 63 ? ['half as high again', 'has grown by about half'] : rise < 88 ? ['almost twice as high', 'has almost doubled'] : ['twice as high', 'has doubled'];
-    const L = [];
+    const [goal, grown] = rise < 38 ? ['a third higher', 'has grown by about a third'] : rise < 63 ? ['one and a half times as high', 'has grown by about half'] : rise < 88 ? ['almost twice as high', 'has almost doubled'] : ['twice as high', 'has doubled'];
+    // `first` = what happens before `do`, shown above it together with the timer
+    const sides = ['With wet hands, lift one side up and fold it over the middle', 'Do the same with the other three sides'], L = [];
     const add = (id, title, o) => L.push({ id, title, ...o });
 
     // Each line is short and complete. No "?" here: that is only for the messages about times.
@@ -33,29 +34,30 @@
       'Stop when it is elastic and lifts in one piece',
       'Tears or stays like batter? Use “Not going to plan?”'] });
 
-    add('rest2', 'Rest, then test', { vid: 750, timer: 15, tl: 'Rest', do: [
-      'After the rest, stretch a small piece',
+    add('rest2', 'Rest, then test', { vid: 750, timer: 15, tl: 'Rest', first: 'Cover it and leave it', do: [
+      'Stretch a small piece of the dough',
       'Almost see-through? Go on',
       'Tears at once? Knead 2 to 3 minutes more'] });
 
     add('sample', 'Take a sample', { vid: 765, temp: true, do: [
-      'Press a bit of dough flat in a narrow glass',
-      'Mark the height',
-      `Mark the goal by eye, ${goal}`,
-      'Keep the glass next to the dough'] });
+      'Press a small piece of dough flat in a narrow glass',
+      'Mark how high it reaches',
+      `Make a second mark, ${goal}`,
+      'Keep the glass next to the dough. It shows when the dough has risen enough'] });
 
     add('round', 'Make it round', { vid: 863, temp: true, do: [
       'Tip the dough out on a clean counter, no flour',
       'With wet hands, drag it towards you until the top is smooth',
       'Tears or falls apart? Use “Not going to plan?”',
-      warm ? 'Cover it, and put bowl and glass in the oven: off, light on' : 'Back in the bowl, cover it, glass beside it'] });
+      'Put it back in the bowl and cover it',
+      warm ? 'Put bowl and glass in a warm place, about 25 °C' : 'Leave bowl and glass on the counter'] });
 
-    add('fold', 'Stretch and fold', { vid: 927, foldstep: true, temp: true, do: [
-      ...(b.eve ? ['Fold it once before you go to bed'] : ['Wait until it has spread out flat']),
-      'With wet hands, fold all four sides over',
-      b.eve ? 'Cover it and leave it on the counter for the night' : 'Flat again within the hour? Fold once more'] });
+    add('fold', 'Rest, then fold', { vid: 927, foldstep: true, temp: true, first: 'Leave it covered. It slowly spreads out', do: [
+      ...sides,
+      b.eve ? 'Cover it and leave it on the counter for the night' : 'Cover it again'] });
 
     add('bulk', 'Let it rise', { bulk: true, temp: true, do: [
+      ...(b.eve ? [] : ['Spread out flat within the first hour? Fold it once more']),
       b.adj < 0 ? `Go on just before the sample ${grown}` : `Wait until the sample ${grown}`,
       ...(b.adj > 0 ? [`Then give it ${span(E.shift(T, a.pct, b.adj))} more`] : []),
       'The dough is puffy, wobbles and has bubbles at the edges',
@@ -127,9 +129,8 @@
     let n = 0;
     for (const x of b.extra || []) {
       const at = L.findIndex(s => s.id === x.at), k = x.kind === 'fold' ? ++n : 0; if (at < 0) continue;
-      L.splice(at, 0, { id: x.id, added: true, kind: x.kind, ...(x.kind === 'fold' ? { title: `Extra fold ${k}`, temp: true, timer: 30, tl: 'Rest', do: [
-        'Cover it and rest 30 minutes',
-        'With wet hands, fold all four sides over', 'Stop if it starts to tear',
+      L.splice(at, 0, { id: x.id, added: true, kind: x.kind, ...(x.kind === 'fold' ? { title: `Extra fold ${k}`, temp: true, timer: 30, tl: 'Rest', first: 'Cover it and leave it', do: [
+        ...sides, 'Stop if it starts to tear',
         ...(k === 2 ? [`Still like batter? Fold in ${20 * b.loaves} g flour`] : []),
         ...(k >= 3 ? ['Still not firm? Go on, and bake it in a loaf tin'] : [])] }
         : x.kind === 'relax' ? { title: 'Let it relax', timer: 20, tl: 'Rest', do: ['Cover it and leave it 20 minutes', 'Use a little more flour, then try again', 'Still slack? Cool it in the fridge for an hour'] }
@@ -151,7 +152,7 @@
     const o = [], id = s.id;
     if (id === 'ready') o.push(['wait', 'The starter isn’t ready']);
     if (EARLY.includes(id)) o.push(['soft', 'It’s soft, sticky or tearing'], ['folded', 'I already gave it an extra fold']);
-    if (id === 'bulk') o.push(['over', 'It rose past the goal']);
+    if (id === 'bulk') o.push(['over', 'It rose too far']);
     if (id === 'divide' || id === 'shape') { if (!b.tin) o.push(['relax', 'It’s tight or sticky to handle'], ['tin', 'It won’t hold its shape']); else o.push(['untin', 'It holds its shape after all']); }
     if (REST.includes(id) || (s.added && s.kind !== 'wait')) o.push(['cold', 'I have to stop for now']);
     if (id === 'proof') o.push(['mode:night', b.eve ? 'I’ll bake it later' : 'I can’t bake it today']);
