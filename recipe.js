@@ -3,9 +3,12 @@
 (function (root) {
   const g = n => n + ' g', span = h => (h = Math.abs(h), h === .5 ? 'half an hour' : h === 1 ? 'an hour' : h + ' hours');
   function steps(b, a, E) {
-    const two = b.loaves === 2, warm = b.spot === 'warm', T = b.dough, rise = E.rise(T);
-    // Something one can see in the glass, no measuring
-    const [goal, grown] = rise < 38 ? ['a third higher. 3 cm becomes 4 cm', 'has grown by about a third'] : rise < 63 ? ['1½ times as high. 2 cm becomes 3 cm', 'has grown by about half'] : rise < 88 ? ['almost double the height. 4 cm becomes 7 cm', 'has almost doubled'] : ['double the height. 2 cm becomes 4 cm', 'has doubled'];
+    const two = b.loaves === 2, warm = b.spot === 'warm', T = b.dough;
+    // Something one can see in the glass, always counted from the first mark
+    const lvl = t => (r => r < 38 ? 0 : r < 63 ? 1 : r < 88 ? 2 : 3)(E.rise(t));
+    const HIGH = [['a third higher than', '3 cm becomes 4 cm'], ['1½ times as high as', '2 cm becomes 3 cm'], ['almost double the height of', '4 cm becomes 7 cm'], ['double the height of', '2 cm becomes 4 cm']];
+    // The second mark was set with the temperature known then. A later reading can move the goal away from it
+    const at = b.done?.sample, T0 = at ? (b.temps || []).filter(r => r.t <= at).pop()?.T ?? b.dough0 ?? T : T, now = lvl(T), then = lvl(T0);
     // A wait and the thing you do after it are always two steps
     const sides = ['With wet hands, lift one side up and fold it over the middle', 'Do the same with the other three sides'], L = [];
     const add = (id, title, o) => L.push({ id, title, ...o });
@@ -44,7 +47,7 @@
     add('sample', 'Take a sample', { vid: 765, temp: true, do: [
       'Press a small piece of dough flat in a narrow glass',
       'Mark how high it reaches',
-      `Make a second mark, ${goal}`,
+      `Make a second mark, ${HIGH[then].join(' the first. ')}`,
       'Keep the glass next to the dough. It shows when the dough has risen enough'] });
 
     add('round', 'Make it round', { vid: 863, temp: true, do: [
@@ -60,7 +63,8 @@
 
     add('bulk', 'Let it rise', { bulk: true, temp: true, do: [
       b.eve ? 'Cover it and leave it on the counter for the night' : warm ? 'Cover it and put it back in the warm place' : 'Cover it and leave it on the counter',
-      b.adj < 0 ? `Go on just before the sample ${grown}` : `Wait until the sample ${grown}`,
+      `${b.adj < 0 ? 'Go on just before' : 'Wait until'} the sample is ${HIGH[now].join(' your first mark. ')}`,
+      ...(now < then ? ['That is below your second mark, because the dough is warmer now'] : now > then ? ['That is above your second mark, because the dough is colder now'] : []),
       ...(b.adj > 0 ? [`Then give it ${span(E.shift(T, a.pct, b.adj))} more`] : []),
       'The dough is puffy, wobbles and has bubbles at the edges',
       ...(b.colds?.length ? ['The middle may still be cold from the fridge'] : [])] });
