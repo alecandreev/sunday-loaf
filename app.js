@@ -167,8 +167,10 @@ function nowCard(p) {
   const when = `${long(x.t)} at ${hm(near(x.t))}`;
   if (st.loc === 'fridge') return { h: 'Leave it in the fridge', body: `<p>Nothing to do. Take it out <b>${when}</b> to have bread on ${new Date(p.day).toLocaleDateString('en-GB', { weekday: 'long' })}.</p>`, btn: '' };
   const range = x.kind === 'build' && feedRange(p, x);
+  // Just fed, or the next thing isn't a feed: nothing to log now. A mistake is put right in the diary
+  const fresh = !x.seed || (st.feed && !st.usedSince && age < 4);
   const w = st.usedSince && x.seed ? 'No feed right now' : { mix: 'Let it rise', fridge: 'Let it wake up a little', build: 'Leave it on the counter', feed: 'Leave it on the counter' }[x.kind] || 'Leave it for now';
-  return { h: w, body: x.seed ? `<p><b>Next feed ${when}</b></p>${grams(x)}${st.usedSince && few(st, x) ? `<p>${few(st, x)}</p>` : ''}${range ? `<p>${range}</p>` : ''}` : `<p>Next: <b>${ttl(x)[0].toLowerCase() + ttl(x).slice(1)}, ${when}</b></p>`, btn: B('dlg:feed', 'I fed it', 'ghost') + (x.kind === 'build' ? B('once', 'Pick another time', 'ghost') : '') };
+  return { h: w, body: x.seed ? `<p><b>Next feed ${when}</b></p>${grams(x)}${st.usedSince && few(st, x) ? `<p>${few(st, x)}</p>` : ''}${range ? `<p>${range}</p>` : ''}` : `<p>Next: <b>${ttl(x)[0].toLowerCase() + ttl(x).slice(1)}, ${when}</b></p>`, btn: (fresh ? '' : B('dlg:feed', 'I fed it', 'ghost')) + (x.kind === 'build' ? B('once', 'Pick another time', 'ghost') : '') };
 }
 const EVT = e => e.kind === 'feed' ? (e.kept != null && e.flour != null ? `Fed: kept ${+e.kept} g, added ${+e.flour} g flour, ${+e.water} g water` : e.flour != null && e.water != null ? `Fed: added ${+e.flour} g flour, ${+e.water} g water` : 'Fed, amounts not noted') : e.kind === 'start' ? `Started here${e.g ? ` with ${+e.g} g` : ''}, ${e.loc === 'fridge' ? 'in the fridge' : 'on the counter'}${e.guess ? ', last feed unknown' : ''}` : e.kind === 'in' ? 'Into the fridge' : e.kind === 'out' ? 'Out of the fridge' : `Used ${+e.g} g for dough`;
 
