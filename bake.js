@@ -63,6 +63,8 @@ const JUMP = () => { A.vh -= 300; }, up = f => finger?.held ? clamp(finger.dy / 
 const SCENE = {
   // The starter: it sloshes from side to side
   ready: { art: () => film('jar', [3, 4, 5], 294, 92), first: 3, hit(x) { tip(x); const s = x < 160 ? -1 : 1, to = d => () => { A.side = d; }; play([5, .16, to(s)], [3, .07], [5, .15, to(-s)], [4, .14], [3, 0, to(1)]); }, frame() { solid(294); } },
+  // What is left of it, low in the glass
+  jarlow: { art: () => film('jar', [0, 1], 294, 92), first: 0, hit(x) { tip(x); const s = x < 160 ? -1 : 1, to = d => () => { A.side = d; }; play([1, .16, to(s)], [0, .1], [1, .14, to(-s)], [0, 0, to(1)]); }, frame() { solid(294); } },
   // On the scale: water, starter and flour, salt, and then too much of it
   weigh: { art: () => film('weigh', range(8), 294, 92) + fx('puff'), ...taps(0, [[[1, .5], [2]], [[3, .42], [4, .5, () => boing(1.4)], [5]], [[6, .55], [5]], [[4, .3], [7, 0, () => { boing(4); puff(160, 90, .9); }]]], { kick: 1.4 }), frame() { solid(294, { r: -A.k * .12 }); } },
   // By hand: flour and water become a rough dough
@@ -167,7 +169,7 @@ const lift = e => {
 document.addEventListener('pointerup', lift); document.addEventListener('pointercancel', lift);
 
 // Which scene belongs to which step
-const MAP = { ready: 'ready', weigh: 'weigh', mix: 'mix', rest1: 'rest', knead: 'knead', rest2: 'stretch', sample: 'sample', round: 'round', fold: 'fold', bulk: 'bulk', divide: 'divide', shape: 'shape', proof: 'poke', fridge: 'cold', heat: 'heat', heat2: 'heat', score: 'score', cool: 'cool', result: 'result', night: 'sleep' };
+const MAP = { ready: 'ready', weigh: 'weigh', jar: 'jarlow', mix: 'mix', rest1: 'rest', knead: 'knead', rest2: 'stretch', sample: 'sample', round: 'round', fold: 'fold', bulk: 'bulk', divide: 'divide', shape: 'shape', proof: 'poke', fridge: 'cold', heat: 'heat', heat2: 'heat', score: 'score', cool: 'cool', result: 'result', night: 'sleep' };
 function scene(s, b) {
   const tin = b.tin ? 'tin' : '', id = s.id, k = s.added ? { fold: 'fold', relax: 'rest', wait: 'ready' }[s.kind] : MAP[id];
   if (/^lid/.test(id)) return tin ? ['tinbake', 'raw'] : ['lid', '']; if (/^open/.test(id)) return tin ? ['tinbake', ''] : ['open', ''];

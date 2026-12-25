@@ -18,6 +18,9 @@
       `Water at about ${a.waterT} °C`,
       `Keep ${g(a.hold)} of the water aside`] });
 
+    // What to do with it depends on the plan for the starter, so app.js writes this one (restOf)
+    add('jar', 'The rest of the starter', { jar: true, do: [] });
+
     add('mix', 'Mix by hand', { vid: 558, time: two ? 'About 4 minutes' : 'About 2 minutes', do: [
       a.stiff ? 'Break the starter up in the water, then add the salt' : 'Stir starter, salt and water',
       'Add the flour',
