@@ -56,11 +56,10 @@
 
     add('rest3', 'Let it rest', { foldwait: true, temp: true, do: ['Leave it covered', 'It slowly spreads out flat, that is fine'] });
 
-    add('fold', 'Stretch and fold', { vid: 927, foldstep: true, do: [
-      ...sides,
-      ...(b.eve ? ['Cover it and leave it on the counter for the night'] : ['Cover it again', 'Flat again after an hour? Fold it once more'])] });
+    add('fold', 'Stretch and fold', { vid: 927, foldstep: true, do: [...sides] });
 
     add('bulk', 'Let it rise', { bulk: true, temp: true, do: [
+      b.eve ? 'Cover it and leave it on the counter for the night' : warm ? 'Cover it and put it back in the warm place' : 'Cover it and leave it on the counter',
       b.adj < 0 ? `Go on just before the sample ${grown}` : `Wait until the sample ${grown}`,
       ...(b.adj > 0 ? [`Then give it ${span(E.shift(T, a.pct, b.adj))} more`] : []),
       'The dough is puffy, wobbles and has bubbles at the edges',
