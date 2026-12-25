@@ -15,21 +15,19 @@
       `You have ${g(a.starter)}, plus 25 g to keep`] });
 
     add('weigh', 'Weigh everything', { amounts: true, do: [
-      `Water at about ${a.waterT} °C`,
-      `Keep ${g(a.hold)} of the water aside`] });
+      `Water at about ${a.waterT} °C`] });
 
     // What to do with it depends on the plan for the starter, so app.js writes this one (restOf)
     add('jar', 'The rest of the starter', { jar: true, do: [] });
 
-    add('mix', 'Mix by hand', { vid: 558, time: two ? 'About 4 minutes' : 'About 2 minutes', do: [
+    add('mix', 'Mix by hand', { vid: 558, used: true, time: two ? 'About 4 minutes' : 'About 2 minutes', do: [
       a.stiff ? 'Break the starter up in the water, then add the salt' : 'Stir starter, salt and water',
       'Add the flour',
-      'Squeeze until no dry flour is left',
-      'Only if it feels stiff: add the water you kept aside'] });
+      'Squeeze until no dry flour is left'] });
 
     add('rest1', 'Rest', { timer: 15, tl: 'Rest', do: ['Cover the bowl and leave it'] });
 
-    add('knead', 'Knead in the bowl', { vid: 704, timer: two ? 8 : 5, tl: 'Kneading', do: [
+    add('knead', 'Knead in the bowl', { vid: 704, used: true, timer: two ? 8 : 5, tl: 'Kneading', do: [
       'With wet hands, fold the dough over itself',
       'Turn the bowl and repeat',
       'Stop when it is elastic and lifts in one piece',
