@@ -109,9 +109,9 @@
     const warmAt = read && read.T < 22 && risen > now ? risenAt(b, m0, now, 25) : null;
     return { read, warmAt: warmAt && risen - warmAt > H ? warmAt : null, m0, need, risen, leftH, folds: x.length, foldAt, tight, noFold, coldH: C, shaped, from, to, bakeFrom: shaped && shaped + from * H, bakeTo: shaped && shaped + to * H, late: !!(risen && now > risen + 1.5 * H) };
   }
-  // wet: grams of water per loaf more or less than the standard, set by the baker
-  function amounts({ loaves, kitchenT, flour, starter, type, eve, wet }) {
-    const F = 400, st = starter || F * starterPct(kitchenT, eve) / 100, pct = Math.round(st / F * 1000) / 10;
+  // fl: grams of flour per loaf more or less than 400. wet: grams of water per loaf more or less than the standard, set by the baker
+  function amounts({ loaves, kitchenT, flour, starter, type, eve, wet, fl }) {
+    const F = 400 + (fl || 0), st = starter || 400 * starterPct(kitchenT, eve) / 100, pct = Math.round(st / F * 1000) / 10;
     // The video's percentages assume a stiff starter (1 part water, 2 parts flour).
     // Match the same total wetness with the starter at hand.
     const hy = hyd({ type }), sf = st / (1 + hy), sw = st - sf;
