@@ -75,7 +75,7 @@ const change = (o, msg) => { const was = BK, k = slot; saveB(o); toast(msg, () =
 function saveLoaf(L) {
   const was = BK, k = slot, n = now(), two = BK.loaves === 2, f = two ? freeSlot() : k; if (!f) return toast('Bake or stop another bread first');
   const { mixAt, a, dough, dough0, room, spot, eve, tin, over, colds, usedId, adj } = BK;
-  const kept = { on: true, nt: 1, jr: 1, sp: 1, kept: true, hold: true, t: n, i: 0, loaves: 1, done: { shape: BK.done.shape || n }, timers: {}, extra: [], temps: [], cold: null, res: null, logged: true, mode: 'night', a, dough, adj: adj || 0, spot: spot || 'counter', eve: !!eve, tin: !!tin, over: !!over, colds: colds || [], ...(mixAt || BK.done.mix ? { mixAt: mixAt || BK.done.mix } : {}), ...(dough0 != null ? { dough0 } : {}), ...(room != null ? { room } : {}), ...(usedId ? { usedId } : {}) };
+  const kept = { on: true, nt: 1, jr: 1, sp: 1, kept: true, hold: true, t: n, i: 0, loaves: 1, done: { shape: E.dough(BK, n).shaped || n }, timers: {}, extra: [], temps: [], cold: null, res: null, logged: true, mode: 'night', a, dough, adj: adj || 0, spot: spot || 'counter', eve: !!eve, tin: !!tin, over: !!over, colds: colds || [], ...(mixAt || BK.done.mix ? { mixAt: mixAt || BK.done.mix } : {}), ...(dough0 != null ? { dough0 } : {}), ...(room != null ? { room } : {}), ...(usedId ? { usedId } : {}) };
   const put = (x, v) => { BKS[x] = v; store.set('state/' + x, v || { on: false }); };
   if (two) {
     const one = { ...BK, loaves: 1, split: true }, S1 = Recipe.steps(one, one.a, E), id = L[BK.i].id, i = S1.findIndex(s => s.id === (id === 'heat2' ? 'cool' : id));

@@ -105,7 +105,8 @@
     let foldAt = last ? last + wait * H : null, tight = false;
     if (foldAt && risen && foldAt > risen - .75 * H) { tight = true; foldAt = Math.max(last + .5 * H, risen - .75 * H); }
     const noFold = !!(risen && Math.max(now, foldAt || 0) > risen - .5 * H);
-    const shaped = d.shape || null, over = b.over ? .5 : 1, from = Math.max(4, (8 - C) * over), to = Math.max(from + 4, Math.max(12, 24 - C) * over) * (b.kept ? 2 : 1); // a saved loaf may wait up to two days
+    // The cold rise starts when the dough goes in the fridge. Ticked hours after shaping it was only ticked late: then it counts from the shaping
+    const inn = d.fridge || (b.kept ? 0 : now), shaped = d.shape ? (inn > d.shape && inn - d.shape < 4 * H ? inn : d.shape) : null, over = b.over ? .5 : 1, from = Math.max(4, (8 - C) * over), to = Math.max(from + 4, Math.max(12, 24 - C) * over) * (b.kept ? 2 : 1); // a saved loaf may wait up to two days
     const warmAt = read && read.T < 22 && risen > now ? risenAt(b, m0, now, 25) : null;
     return { read, warmAt: warmAt && risen - warmAt > H ? warmAt : null, m0, need, risen, leftH, folds: x.length, foldAt, tight, noFold, coldH: C, shaped, from, to, bakeFrom: shaped && shaped + from * H, bakeTo: shaped && shaped + to * H, late: !!(risen && now > risen + 1.5 * H) };
   }
