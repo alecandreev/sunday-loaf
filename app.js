@@ -245,8 +245,8 @@ function starterPage() {
   const days = [];
   for (const x of p.steps) if (!x.now && dayDiff(x.t) > 1) { const l = days.at(-1); l && dayDiff(l.t) === dayDiff(x.t) ? l.L.push(x) : days.push({ t: x.t, end: x.t, L: [x] }); }
   for (let i = days.length - 1; i > 0; i--) { const a = days[i - 1], b = days[i], one = d => d.L.length === 1 && d.L[0].kind === 'feed' && hm(near(d.L[0].t)); if (one(a) && one(a) === one(b) && dayDiff(b.t) - dayDiff(a.t) === 1) { a.end = b.end; days.splice(i, 1); } }
-  const wd = (t, o) => new Date(t).toLocaleDateString('en-GB', o), D1 = { day: 'numeric', month: 'short' }, W = { weekday: 'short' };
-  const later = days.map(d => `<h3>${d.end > d.t ? `${wd(d.t, W)} to ${wd(d.end, W)}` : wd(d.t, { weekday: 'long' })}<span>${d.end > d.t ? `${wd(d.t, D1)} to ${wd(d.end, D1)}` : wd(d.t, D1)}</span></h3><ul class="tl brief">${d.L.map(x => `<li class="${x.kind === 'bake' ? 'bread' : ''}"><time>${x.kind === 'bake' ? (x.eve ? 'From ' + hm(near(x.t)) : 'Any time') : hm(near(x.t))}</time><div><b>${d.end > d.t ? 'Feed it every day' : ttl(x)}</b></div></li>`).join('')}</ul>`).join('');
+  const wd = t => new Date(t).toLocaleDateString('en-GB', { weekday: 'short' });
+  const later = days.length ? `<h3 class="later">Later</h3><ul class="tl brief">${days.flatMap(d => d.L.map((x, i) => `<li><time>${i ? '' : d.end > d.t ? `${wd(d.t)}–${wd(d.end)}` : `${wd(d.t)} ${new Date(d.t).getDate()}`}</time><div>${x.kind === 'bake' ? `Bake the bread${x.eve ? `, from ${hm(near(x.t))}` : ''}` : `<i>${hm(near(x.t))}</i>${d.end > d.t ? 'Feed it every day' : ttl(x)}`}</div></li>`)).join('')}</ul>` : '';
   // Skipping moves the next dough and the feeds before it. A dough already made is not touched
   let back = S.bakeDate ? E.plan(EV, { ...S, bakeDate: null }, n) : p;
   if (back.m0 < n) back = E.plan(EV, { ...S, bakeDate: E.ymd(E.nextDay(E.at(back.day, 0, 1), E.bakeDays(S))) }, n); // too late for that one, so offer the one after
