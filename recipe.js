@@ -13,7 +13,7 @@
     // Each line is short and complete. No "?" here: that is only for the messages about times.
     add('ready', 'Check the starter', { do: [
       a.stiff ? 'It has doubled and feels airy inside' : 'It has doubled and is full of bubbles', 'Not there yet? Wait an hour',
-      `You have ${g(a.starter)}, plus 25 g to keep`] });
+      `You have ${g(a.starter)}, plus 30 g to keep`] });
 
     add('weigh', 'Weigh everything', { amounts: true, do: [
       `Water at about ${a.waterT} °C`] });

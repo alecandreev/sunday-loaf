@@ -130,7 +130,7 @@ function jar(a, fridge, label) {
 // ---------- starter side
 const topUp = p => Math.ceil(Math.max(50, p.need + 30 - p.short, p.short * 2) / (1 + E.hyd(S)) / 5) * 5, wet = f => Math.round(f * E.hyd(S));
 const grams = x => x.seed ? `<div class="grams"><div><b>${x.seed} g</b><span>keep</span></div><div><b>${x.add} g</b><span>add flour</span></div><div><b>${x.water} g</b><span>add water</span></div></div>` : '';
-const few = (st, x) => st.jar == null || !x.seed || st.jar - x.seed >= 10 ? '' : st.jar < 5 ? 'The jar is almost empty, so use whatever is left in it.' : st.jar - x.seed < -4 ? `Only about ${Math.round(st.jar)} g left? Keep all of it.` : 'A little less left? Keep all of it.';
+const few = (st, x) => st.jar == null || !x.seed || st.jar - x.seed >= 10 ? '' : st.jar < 5 ? 'The jar is almost empty, so use whatever is left in it.' : st.jar - x.seed < -4 ? `Only about ${Math.round(st.jar)} g left? Keep all of it.` : 'A little less left? Keep it all, and add the same flour and water.';
 const day0 = t => `${long(near(t))} at ${hm(near(t))}`;
 // The plan as it is once the starter for this dough is taken out of the jar
 const planAfter = g => E.plan([...EV, { id: '~u', kind: 'used', g, t: now() }], S, now());
