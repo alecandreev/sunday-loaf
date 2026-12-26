@@ -162,7 +162,7 @@ function nowCard(p) {
     if (k === 'build') why = p.late && !x.quick ? `A little late, so mix the dough around ${hm(near(mixing.t))}.` : `Ready for the dough ${at(mixing.t)}.`;
     if (k === 'after') why = p.steps[1]?.kind === 'fridge' ? `In the fridge when you see small bubbles, around ${hm(near(p.steps[1].t))}.` : '';
     if (k === 'fridge') { why = 'When you see small bubbles.'; btn = B('in', 'It’s in the fridge'); }
-    if (k === 'mix') { why = p.short != null ? `You have about ${Math.round(p.short)} g but need ${x.need} g. Add ${topUp(p)} g flour and ${wet(topUp(p))} g water, and mix when it has doubled.` : `Use ${x.need} g when it has doubled.${(y => !y?.seed ? '' : y.now ? ' Then feed what is left right away.' : ` Then leave the rest. Next feed ${day0(y.t)}.`)(planAfter(x.need).steps[0])}`; btn = p.short != null ? B('dlg:feed', 'I fed it') : B('newdough', SLOTS.some(x => live(x) && !BKS[x].logged) ? 'Continue the recipe' : SLOTS.some(x => BKS[x]) ? 'Start a new bread' : 'Start the recipe'); }
+    if (k === 'mix') { why = p.short != null ? `You have about ${Math.round(p.short)} g but need ${x.need} g. Add ${topUp(p)} g flour and ${wet(topUp(p))} g water, and mix when it has doubled.` : `${E.activity(st, p.T, n, S).f > 1.25 ? `Use ${x.need} g. It has already risen, so you don’t have to wait.` : `Use ${x.need} g when it has doubled.`}${(y => !y?.seed ? '' : y.now ? ' Then feed what is left right away.' : ` Then leave the rest. Next feed ${day0(y.t)}.`)(planAfter(x.need).steps[0])}`; btn = p.short != null ? B('dlg:feed', 'I fed it') : B('newdough', SLOTS.some(x => live(x) && !BKS[x].logged) ? 'Continue the recipe' : SLOTS.some(x => BKS[x]) ? 'Start a new bread' : 'Start the recipe'); }
     const ask = ['out', 'feed', 'build', 'after', 'after2'].includes(k), no = ask && S.notFed >= Math.max(x.due - .5 * H, st.feed ? st.feed.t : 0) && n - S.notFed < 12 * H;
     if (no) why = `<b>Not fed yet, noted at ${hm(S.notFed)}.</b> Tell me when you have, and the plan moves with you.`;
     if (ask && !no) btn += k === 'build' ? B('once', 'Not now', 'ghost') : B('notfed', 'I haven’t fed it', 'ghost');
@@ -173,7 +173,7 @@ function nowCard(p) {
   const range = x.kind === 'build' && feedRange(p, x);
   // Just fed, or the next thing isn't a feed: nothing to log now. A mistake is put right in the diary
   const fresh = !x.seed || (st.feed && !st.usedSince && age < 4);
-  const w = st.usedSince && x.seed ? 'No feed right now' : { mix: 'Let it rise', fridge: 'Let it wake up a little', build: 'Leave it on the counter', feed: 'Leave it on the counter' }[x.kind] || 'Leave it for now';
+  const w = st.usedSince && x.seed ? 'No feed right now' : { mix: E.activity(st, p.T, n, S).f > 1.25 ? 'Leave it on the counter' : 'Let it rise', fridge: 'Let it wake up a little', build: 'Leave it on the counter', feed: 'Leave it on the counter' }[x.kind] || 'Leave it for now';
   return { h: w, body: x.seed ? `<p><b>Next feed ${when}</b></p>${grams(x)}${st.usedSince && few(st, x) ? `<p>${few(st, x)}</p>` : ''}${range ? `<p>${range}</p>` : ''}` : `<p>Next: <b>${ttl(x)[0].toLowerCase() + ttl(x).slice(1)}, ${when}</b></p>`, btn: (fresh ? '' : B('dlg:feed', 'I fed it', 'ghost')) + (x.kind === 'build' ? B('once', 'Pick another time', 'ghost') : '') };
 }
 const EVT = e => e.kind === 'feed' ? (e.kept != null && e.flour != null ? `Fed: kept ${+e.kept} g, added ${+e.flour} g flour, ${+e.water} g water` : e.flour != null && e.water != null ? `Fed: added ${+e.flour} g flour, ${+e.water} g water` : 'Fed, amounts not noted') : e.kind === 'start' ? `Started here${e.g ? ` with ${+e.g} g` : ''}, ${e.loc === 'fridge' ? 'in the fridge' : 'on the counter'}${e.guess ? ', last feed unknown' : ''}` : e.kind === 'in' ? 'Into the fridge' : e.kind === 'out' ? 'Out of the fridge' : `Used ${+e.g} g for dough`;
@@ -287,10 +287,20 @@ function starterPage() {
 const MIXKEY = () => E.isEve(S) ? 'mixEve' : 'morning';
 // One dough at other times, for a day that doesn't fit. The settings are not touched
 let od = null;
+// The starter is fed already: how long it stays strong enough for this dough. The same limits as the plan itself (engine.js, daily and early)
+function lastMix(p) {
+  const e = p.st.feed; if (!e || p.st.loc !== 'counter' || p.st.usedSince) return null;
+  const r = e.kept ? Math.max(1, Math.min(5, e.flour / e.kept)) : 3, eve = E.isEve(S), k = !p.daily ? 1.6 : eve ? 1.5 : 2.3;
+  const max = Math.min(E.at(p.m0, eve ? 23 : 17), Math.floor((e.t / H + k * E.kitPeak(S, r, p.T)) * 2) / 2 * H), day = E.ymd(p.m0);
+  // Never later than the plan goes along with: the evening before, it asks for another feed sooner than on the day itself
+  let ok = null;
+  for (let t = Math.ceil(odSteps(p)[1].t / (H / 2)) * H / 2; t <= max; t += H / 2) { const [f, m] = odSteps(E.plan(EV, { ...S, once: { day, feed: null, mix: t } }, now())); if (f || Math.abs(m.t - t) > .51 * H) break; ok = t; }
+  return ok;
+}
 function odPlan() { return E.plan(EV, { ...S, once: { day: od.day, feed: od.feed, mix: od.mix } }, now()); }
 const odSteps = p => { const i = p.steps.findIndex(x => x.kind === 'mix'); return [p.steps.slice(0, i).filter(x => x.kind === 'build').at(-1), p.steps[i]]; };
 function openOnce() {
-  const p = E.plan(EV, S, now()), [f, m] = odSteps(p); od = { day: E.ymd(p.m0), m0: p.m0, feed: f ? near(f.t) : null, mix: near(m.t), T: p.T }; draft = null; drawOnce();
+  const p = E.plan(EV, S, now()), [f, m] = odSteps(p); od = { day: E.ymd(p.m0), m0: p.m0, feed: f ? near(f.t) : null, mix: near(m.t), T: p.T, last: f ? undefined : lastMix(p) }; draft = null; drawOnce();
   if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
 }
 // What a tap gives: the other time gives way only when the hours between get too few for the starter to rise
@@ -298,15 +308,16 @@ function odMove(k, d) {
   const h = H / 2, lo = Math.ceil(.9 * E.kitPeak(S, 1, od.T) * 2) * h, hi = Math.floor(2 * E.kitPeak(S, 5, od.T) * 2) * h, first = Math.ceil(now() / h) * h, eve = E.isEve(S), a = E.at(od.m0, eve ? 12 : 5), z = E.at(od.m0, eve ? 23 : 17);
   let { feed, mix } = od; const half = t => d > 0 ? Math.floor(t / h + 1e-6) * h + h : Math.ceil(t / h - 1e-6) * h - h;
   if (k === 'feed') { feed = half(feed); if (feed < first) return null; mix = Math.min(Math.max(mix, feed + lo), feed + hi); } else { mix = half(mix); if (feed != null) feed = Math.max(first, Math.max(Math.min(feed, mix - lo), mix - hi)); }
-  return mix < a || mix > z || mix < now() || feed != null && mix - feed < lo ? null : { feed, mix };
+  return mix < a || mix > z || k === 'mix' && d > 0 && od.last !== undefined && mix > (od.last || 0) || mix < now() || feed != null && mix - feed < lo ? null : { feed, mix };
 }
 function drawOnce() {
   const p = odPlan(), [f, m] = odSteps(p), usual = E.plan(EV, { ...S, once: null }, now()), D = t => `${dname(t)} ${hm(near(t))}`;
   const st = (k, title, t) => `<div class="set"><div><b>${title}</b><br><span class="soft small">${dname(t)}</span></div><div class="step"><button type="button" data-a="od:${k}:-1" aria-label="Earlier"${odMove(k, -1) ? '' : ' disabled'}>−</button><b>${hm(near(t))}</b><button type="button" data-a="od:${k}:1" aria-label="Later"${odMove(k, 1) ? '' : ' disabled'}>+</button></div></div>`;
   const sunk = f && (m.t - f.t) / H > 1.6 * E.kitPeak(S, f.r, od.T);
-  const html = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>When are you home?</h2>
+  const html = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>When will you mix the dough?</h2>
   ${f ? st('feed', 'Feed the starter', f.t) : ''}${st('mix', 'Mix the dough', m.t)}
-  <p class="soft">${f ? `${line(f).replace(/ Makes.*/, '')}${sunk ? ' It will have sunk a little when you mix. That still works.' : ''} ` : ''}Only for this bread.</p>
+  ${od.last && od.last >= m.t ? `<p>Mix it by ${hm(od.last)}. After that, the starter is too weak.</p>` : od.last === null ? '<p>Don’t mix it any later. The starter is getting weak.</p>' : ''}
+  <p class="soft">${f ? `${line(f).replace(/ Makes.*/, '')}${sunk ? ' It will have sunk a little when you mix. That still works.' : ''} ` : ''}This only changes your next bread.</p>
   <div class="btns"><button type="button" class="go" data-a="odsave">Save</button>${S.once?.day === od.day ? `<button type="button" data-a="odusual">Back to the usual times</button>` : ''}<button type="button" data-a="close">Cancel</button></div></form>`;
   const had = document.activeElement?.dataset?.a; $('dlg').innerHTML = html; if (had?.startsWith('od:')) $('dlg').querySelector(`[data-a="${had}"]`)?.focus({ preventScroll: true });
 }
