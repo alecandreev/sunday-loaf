@@ -57,7 +57,7 @@ function dbStore(db) {
   for (const k of SLOTS) db.doc('state/' + k).onSnapshot(x => { putBK(k, x.exists ? structuredClone(x.data()) : null); x.metadata.fromCache ? render() : seen(k); }, bad);
   db.collection('events').orderBy('t', 'desc').limit(120).onSnapshot(q => { EV = q.docs.map(d => ({ id: d.id, ...d.data() })); q.metadata.fromCache ? render() : seen('e'); }, bad);
   cloud = true; const last = (c, n, f) => db.collection(c).orderBy('t', 'desc').limit(n).onSnapshot(q => { f(q.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => !x.test)); render(); }, () => {});
-  last('bakes', 120, L => BREADS = L); last('notes', 6, L => NOTES = L);
+  last('bakes', 120, L => BREADS = L); last('notes', 120, L => NOTES = L);
   store = { set: (p, v) => queue(p, () => db.doc(p).set(v)), del: p => queue(p, () => db.doc(p).delete()) };
 }
 const saveS = o => { if (!ready) return; S = { ...S, ...o }; store.set('state/settings', S); render(); };
@@ -559,11 +559,14 @@ async function awake() {
 const dt = t => E.ymd(t) + 'T' + hm(t);
 // Bread Results: every finished bread with how it came out and what went in, in grams per bread. A dough shared by two breads is saved whole
 const half = b => b.loaves === 2 || b.split || b.kept ? 2 : 1, each = (b, k) => Math.round((b.a?.[k] || 0) / half(b)), came = b => Recipe.RESULTS.find(r => r[0] === b.res);
+// In the list a result is a few words, and the "?" has all of it. Own words are summed up by Claude in notes/<bake>.short; until then the first words stand in
+const SHORT = { good: 'Good', under: 'Dense', over: 'Flat', hot: 'Holes at the top' };
+function brief(b, own) { const n = NOTES.find(n => n.id === b.id); if (n?.short && n.of === own) return n.short; return own.length <= 28 ? own : own.slice(0, 28).replace(/\s+\S*$/, '') + '…'; }
 function breadLog() {
   const good = BREADS.filter(b => b.res === 'good').length, row = b => {
-    const c = came(b), say = (b.say || '').trim();
-    return `<li${b.res === 'good' ? ' class="good"' : ''}><time>${pday(b.t)}</time><div>${c ? `<b>${c[1]}</b>` : say ? '' : '<span class="soft">No result yet</span>'}${say ? `<p>${esc(say)}</p>` : ''}<p class="soft small">${b.loaves === 2 ? 'Two breads, each with ' : ''}${['flour', 'water', 'starter'].map(k => `${each(b, k)} g ${k}`.replace(/ /g, '\u00a0')).join(', ')}</p></div><button data-a="bread:${esc(b.id)}">Edit</button></li>`; };
-  return fold('breads', 'Bread Results', BREADS.length ? `${BREADS.length} bake${BREADS.length > 1 ? 's' : ''}${good ? `, ${good} with even holes and good height` : ''}` : 'Nothing yet', BREADS.length ? `<ul class="tl log breads">${BREADS.slice(0, allBreads ? 120 : 6).map(row).join('')}</ul>${BREADS.length > 6 && !allBreads ? '<button data-a="allbreads">Show older</button>' : ''}` : '<p class="soft">Every bread you finish in the recipe is saved here, with how it turned out and what you used.</p>');
+    const c = came(b), own = (b.say || '').trim(), sum = c ? SHORT[c[0]] : brief(b, own), full = [c && c[1], own && esc(own)].filter(Boolean).join('<br>');
+    return `<li${b.res === 'good' ? ' class="good"' : ''}><time>${pday(b.t)}</time><div>${b.loaves === 2 ? '<p class="soft small">Two breads, each with</p>' : ''}<div class="used">${['flour', 'water', 'starter'].map(k => `<div><b>${each(b, k)} g</b><span>${k}</span></div>`).join('')}</div>${sum ? say('br-' + b.id, esc(sum), full) : ''}</div><button data-a="bread:${esc(b.id)}">Edit</button></li>`; };
+  return fold('breads', 'Bread Results', BREADS.length ? `${BREADS.length} bake${BREADS.length > 1 ? 's' : ''}${good ? `, ${good} good` : ''}` : 'Nothing yet', BREADS.length ? `<ul class="tl log breads">${BREADS.slice(0, allBreads ? 120 : 6).map(row).join('')}</ul>${BREADS.length > 6 && !allBreads ? '<button data-a="allbreads">Show older</button>' : ''}` : '<p class="soft">Every bread you finish in the recipe is saved here, with how it turned out and what you used.</p>');
 }
 function openBread(b) {
   if (!b) return; draft = { kind: 'bread', id: b.id }; const two = half(b) === 2, num = (k, l) => `<label>${l} (g)<input name="${k}" type="number" inputmode="numeric" min="0" max="2000" step="1" value="${each(b, k)}"></label>`;
