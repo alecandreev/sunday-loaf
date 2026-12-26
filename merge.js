@@ -24,10 +24,14 @@ export const gone = w => w['!']?.[1] === '1' && !Object.keys(w).some(p => !hidde
 const steps = w => Object.keys(w).filter(p => p.startsWith('@i.')).map(p => w[p]).sort((a, b) => b[0] - a[0] || b[1] - a[1]);
 const far = w => { const L = steps(w); return L.length ? Math.max(...L.filter((x, n) => !n || x[0] > L[0][2]).map(x => x[1])) : null; };
 // `was` is what the app had before, for settings: a value nobody touched is only the app's own standard and gives way to a real choice
+// Photos: "@p.<id>" says one was put here, "@x.<id>" that it was taken away on purpose. Two phones that each fill the first place without knowing: the other photo moves to the free one
+const PH = ['photo', 'photo2'];
 export function diff(w, v, time, was) {
   const f = flat(v), b = was && flat(was), o = {}; for (const p in f) if (p !== 'i' && w[p]?.[1] !== f[p]) o[p] = [b && b[p] === f[p] ? 1 : time, f[p]];
   if ('i' in f && String(far(w) ?? w.i?.[1]) !== f.i) { o.i = [time, f.i]; o['@i'] = [time, v.i, steps(w)[0]?.[0] || 0]; }
   for (const p in w) if (!hidden(p) && w[p].length > 1 && !(p in f)) o[p] = [time];
+  const pics = x => PH.map(k => x[k]).filter(i => typeof i === 'string'), had = pics(build(w)), has = pics(v || {});
+  for (const i of has) if (!had.includes(i)) o['@p.' + i] = [time, '1']; for (const i of had) if (!has.includes(i)) o['@x.' + i] = [time, '1'];
   if (w['!']?.[1] === '1') o['!'] = [time, '0'];
   return o;
 }
@@ -40,6 +44,8 @@ export function build(w) {
     if (MAPS.includes(k)) { if (s) o[k] = s; }
     else if (LISTS[k] && (s || Array.isArray(o[k]))) { const L = Array.isArray(o[k]) ? o[k] : [], x = s || {}; o[k] = [...L.filter(i => i in x), ...Object.keys(x).filter(i => !L.includes(i)).sort()].map(i => x[i]); if (LISTS[k] === 't') o[k].sort((a, b) => a.t - b.t); }
   }
+  const lost = Object.keys(w).filter(p => p.startsWith('@p.') && !(w['@x.' + p.slice(3)]?.[0] >= w[p][0])).map(p => p.slice(3)).filter(i => !PH.some(k => o[k] === i)).sort();
+  for (const k of PH) if (!o[k] && lost.length) o[k] = lost.shift();
   const i = far(w); if (i != null && 'i' in o) o.i = i;
   return o;
 }
