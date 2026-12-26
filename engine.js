@@ -54,13 +54,16 @@
     return { hy, peak: pk, feedOf, fit, pickRatio: (h, T, max = 5) => { let r = 1; for (let i = 2; i <= max; i++) if (pk(i, T) <= h) r = i; return r; } };
   };
 
-  // The Sourdough Journey: dough temperature -> rise at which to stop, and hours with 20% starter
+  // The Sourdough Journey: dough temperature -> rise at which to stop, and hours to get there with 20% starter. 19-23 °C from its measured timetables
+  // (hours to 75% and 100%, read off at our own goal), 24-27 from its guideline, below 19 estimates
   const RISE = [[18, 100], [19, 95], [20, 85], [21, 75], [22, 65], [23, 55], [24, 50], [25, 40], [26, 30], [27, 30]];
-  const HOURS = [[10, 45], [14, 28], [16, 21.5], [18, 16.5], [19, 16], [20, 14], [21, 12], [22, 10], [23, 8], [24, 7], [25, 6], [26, 5.5], [27, 5.5]];
+  const HOURS = [[10, 45], [14, 28], [16, 21.5], [18, 16.5], [19, 14.5], [20, 13], [21, 11.5], [22, 10], [23, 8], [24, 7], [25, 6], [26, 5.5], [27, 5.5]];
   const rise = T => Math.round(lerp(RISE, T) / 5) * 5;
   // What the last breads taught, as time: adj 10 is one notch longer, -10 one shorter. A notch is about a seventh of the rise, in half hours.
   const shift = (T, pct, adj) => (adj || 0) / 10 * Math.max(.5, Math.round(bulkHours(T, pct) / 7 * 2) / 2);
-  const rawHours = (T, pct) => lerp(HOURS, T) * lerp([[5, 1.9], [10, 1.4], [20, 1], [30, .8], [40, .65]], pct);
+  // Less starter costs relatively more time in a warm dough than in a cold one (same timetables, 5 to 20%). Above 20% is an estimate
+  const share = (T, pct) => { const w = Math.min(1, Math.max(0, (T - 19) / 4)), at = (a, b) => a + (b - a) * w; return lerp([[5, at(1.42, 1.65)], [10, at(1.3, 1.47)], [15, at(1.13, 1.23)], [20, 1], [30, .8], [40, .65]], pct); };
+  const rawHours = (T, pct) => lerp(HOURS, T) * share(T, pct);
   const bulkHours = (T, pct) => Math.round(rawHours(T, pct) * 2) / 2;
   // Mixed in the evening the dough has the whole night, about 10 to 13 hours, on the counter
   const starterPct = (K, eve) => eve ? (K > 24 ? 5 : K > 22 ? 10 : K > 20 ? 20 : K > 17.5 ? 30 : 40) : K > 22 ? 10 : 20;
@@ -77,15 +80,22 @@
   const onceFor = (s, t) => s.once && s.once.day === ymd(t) ? s.once : null;
   const mixOf = (s, t) => onceFor(s, t)?.mix ?? t, feedAt = (s, t, tm) => onceFor(s, t)?.feed ?? at(t, tm.feed, tm.eve ? 0 : -1);
   const eveLate = mix => Math.min(mix + 3 * H, at(mix, 23));
-  // An evening dough: risen by morning, an hour for shaping, then the shortest time in the fridge
-  const eveBake = (mixT, T, pct) => Math.min(at(mixT, 22, 1), Math.ceil((mixT + (bulkHours(T, pct) + 1 + rest()[0]) * H) / (.5 * H)) * .5 * H);
+  // When a dough that isn't made yet can be baked, `from` and `by` (null = whenever it is ready): it rises, takes an hour to shape, and then
+  // sleeps in the fridge, or without the fridge (mode 'same') rises an hour more. Same day: the dough is mixed and baked on the bread day itself
+  const sameDay = s => s.mode === 'same' && !isEve(s);
+  function bakeStep(mixT, s, K, need) {
+    const eve = isEve(s), T = !eve && (s.spot ?? 'warm') === 'warm' ? 24 : K, pct = need / s.loaves / (400 + (s.fl || 0)) * 100, half = .5 * H, same = s.mode === 'same';
+    const ready = mixT + (bulkHours(T, pct) + shift(T, pct, s.adj) + 1) * H, from = Math.ceil((ready + (same ? 1 : rest()[0]) * H) / half) * half;
+    return { due: eve || same ? (sameDay(s) ? from : Math.min(at(mixT, 22, 1), from)) : null, from, by: same ? null : Math.floor((ready + rest()[1] * H) / half) * half, ...(eve ? { eve } : {}), ...(same ? { same } : {}) };
+  }
 
   const FLOUR = { low: 60, mid: 70, high: 75 };
-  // How cold it is where the dough spends the night (settings.fridge, app.js hands it over). 8 to 24 hours is for 5 °C. The dough rises about
-  // twice as fast for every 6 degrees warmer, like HOURS above between 10 and 16, so a warmer place makes both ends shorter
-  const chill = () => 2 ** ((5 - (root.Engine.fridge ?? 5)) / 6), rest = () => [8 * chill(), 24 * chill()];
-  // Time in the fridge: the dough needs hours to cool, so the first three still count for something, and it needs up to an hour to warm up again.
-  const coldLag = h => h - (.4 * Math.min(h, 3) + .05 / chill() * Math.max(0, h - 3)) + Math.min(1, h / 3);
+  // How cold it is where the dough spends the night (settings.fridge, app.js hands it over). 8 to 24 hours is for 5 °C, and half of that for
+  // every 4 degrees warmer. Between two models of a dough that cools down in a few hours: HOURS carried on below 10 °C (half per 6 degrees) and the
+  // growth curve of sourdough yeast (Gänzle 1998, half per 3). The Sourdough Journey: more than 12 hours above 5 °C likely overproofs
+  const chill = () => 2 ** ((5 - (root.Engine.fridge ?? 5)) / 4), rest = () => [Math.max(4, 8 * chill()), 24 * chill()];
+  // Time in the fridge: the dough needs hours to cool, so the first four still count for half, and it needs up to an hour to warm up again.
+  const coldLag = h => h - (.5 * Math.min(h, 4) + .05 / chill() * Math.max(0, h - 4)) + Math.min(1, h / 3);
   // Dough temperature over time, from the readings taken. Between two readings it changes evenly, after the last one it stays.
   // Before the first one it went evenly from the planned temperature. But dough colder than the room can't have cooled down to that, so then it was that cold all along.
   function tempAt(b, m0, t) {
@@ -116,12 +126,12 @@
     if (foldAt && risen && foldAt > risen - .75 * H) { tight = true; foldAt = Math.max(last + .5 * H, risen - .75 * H); }
     const noFold = !!(risen && Math.max(now, foldAt || 0) > risen - .5 * H);
     // The cold rise starts when the dough goes in the fridge. Ticked hours after shaping it was only ticked late: then it counts from the shaping
-    const inn = d.fridge || (b.kept ? 0 : now), shaped = d.shape ? (inn > d.shape && inn - d.shape < 4 * H ? inn : d.shape) : null, over = b.over ? .5 : 1, k = chill(), from = Math.max(4, (8 - C) * over * k), to = Math.max(from + 4, Math.max(12, 24 - C) * over * k) * (b.kept ? 2 : 1); // a saved loaf may wait up to two days
+    const inn = d.fridge || (b.kept ? 0 : now), shaped = d.shape ? (inn > d.shape && inn - d.shape < 4 * H ? inn : d.shape) : null, over = b.over ? .5 : 1, k = chill(), from = Math.max(4, (8 * k - C) * over), to = Math.max(from + 4, Math.max(12 * k, 24 * k - C) * over) * (b.kept ? 2 : 1); // a saved loaf may wait up to two days
     const warmAt = read && read.T < 22 && risen > now ? risenAt(b, m0, now, 25) : null;
     return { read, warmAt: warmAt && risen - warmAt > H ? warmAt : null, m0, need, risen, leftH, folds: x.length, foldAt, tight, noFold, coldH: C, shaped, from, to, bakeFrom: shaped && shaped + from * H, bakeTo: shaped && shaped + to * H, late: !!(risen && now > risen + 1.5 * H) };
   }
   // fl: grams of flour per loaf more or less than 400. wet: grams of water per loaf more or less than the standard, set by the baker
-  function amounts({ loaves, kitchenT, flour, starter, type, eve, wet, fl }) {
+  function amounts({ loaves, kitchenT, flour, starter, type, eve, wet, fl, aim = 24 }) {
     const F = 400 + (fl || 0), st = starter || 400 * starterPct(kitchenT, eve) / 100, pct = Math.round(st / F * 1000) / 10;
     // The video's percentages assume a stiff starter (1 part water, 2 parts flour).
     // Match the same total wetness with the starter at hand.
@@ -130,7 +140,7 @@
     const water = Math.round((total * (F + sf) - sw) / 5) * 5 + (wet || 0);
     const w = water * loaves, f = F * loaves, s = st * loaves;
     const cp = .42 * f + (hy < 1 ? .61 : .7) * s;
-    let tw = (24 * (w + cp) - kitchenT * cp) / w; if (tw > 24) tw += 1;
+    let tw = (aim * (w + cp) - kitchenT * cp) / w; if (tw > 24) tw += 1;
     return { pct, ...(hy < 1 ? { stiff: true } : {}), flour: f, water: w, hold: Math.round(w * .1 / 5) * 5, salt: Math.round(F * .02) * loaves, starter: s, waterT: Math.round(Math.max(5, Math.min(38, tw))) };
   }
 
@@ -175,7 +185,7 @@
     const T = kitchen(s, now), cap = T >= 22 ? 5 : 4, steps = [];
     const eve = isEve(s), tm = times(s, T), mixH = tm.mix, feedH = tm.feed;
     const start = now >= at(now, 4) ? at(now, 4) : at(now, 4, -1), M0 = at(start, mixH), M = mixOf(s, M0), late = eve ? eveLate(M) : M + 8 * H;
-    const push = (kind, due, extra) => { const t = Math.max(due, now); steps.push({ kind, due, t, now: due <= now + .5 * H, ...extra }); jar.step(kind, extra); return t; };
+    const push = (kind, due, extra) => { const t = Math.max(due, now); steps.push({ kind, ...extra, due, t, now: due <= now + .5 * H }); jar.step(kind, extra); return t; };
     const needAt = t => (s.starter || 400 * starterPct(kitchen(s, now, t), eve) / 100) * s.loaves;
     const ratio = st.feed && st.feed.kept ? Math.max(1, Math.min(5, st.feed.flour / st.feed.kept)) : 3;
     let last = st.feed ? st.feed.t : null; const wish0 = s.bakeDate ? at(fromYmd(s.bakeDate), mixH, -1) : 0, wish = wish0 && mixOf(s, wish0);
@@ -216,7 +226,7 @@
     const need = needAt(mixT), md = at(mixT, mixH);
     push('mix', mixT, { need });
     const n0 = at(md, mixH, 1); evening(mixOf(s, n0), eve ? feedAt(s, n0, tm) : Math.max(feedAt(s, n0, tm), mixT + H));
-    push('bake', eve ? eveBake(mixT, kitchen(s, now, mixT), need / s.loaves / 4) : at(md, 10, 1), eve ? { eve } : {});
+    const bk = bakeStep(Math.max(mixT, now), s, kitchen(s, now, mixT), need); push('bake', bk.due ?? at(md, 10, 1), bk);
     return Object.assign(out, { need, m0, mixAt: mixT, day: at(md, 0, 1) });
   }
   const isDaily = (st, s) => st.loc === 'counter' && s.all;
@@ -224,6 +234,18 @@
   const early = (st, last, mixAt, need, pk) => st.feed?.kind === 'feed' && st.jar != null && enoughFor(st.jar, need) && mixAt - last <= 1.6 * pk * H;
 
   function plan(events, s, now) {
+    if (!sameDay(s)) return inOrder(planDay(events, s, now));
+    // The plan counts on bread the day after the dough. For bread the same day it is given the day after each bread day, and the answer moved back
+    const p = planDay(events, { ...s, days: bakeDays(s).map(d => (d + 1) % 7), bakeDate: s.bakeDate ? ymd(at(fromYmd(s.bakeDate), 0, 1)) : null }, now);
+    if (p.day) p.day = at(p.day, 0, -1);
+    return inOrder(p);
+  }
+  // The bread can be ready before the next feed
+  function inOrder(p) {
+    const i = p.steps.findIndex(x => x.kind === 'bake'); if (i < 1) return p;
+    const [b] = p.steps.splice(i, 1), j = p.steps.findIndex((x, k) => k && x.t > b.t); p.steps.splice(j < 0 ? p.steps.length : j, 0, b); return p;
+  }
+  function planDay(events, s, now) {
     const st = derive(events, now); s = tidy(s);
     if (isDaily(st, s)) return daily(st, s, now);
     // A bread day the starter can't be ready for is passed over for the next one
@@ -249,7 +271,7 @@
     const settle = T >= 22 ? 1.5 : 2.5;
     // Feed after an evening dough: nobody waits up for it, so it rises overnight and goes in the fridge in the morning
     const nap = t => { const x = t + settle * H, h = new Date(x).getHours(), m = at(t, tm.feed, new Date(t).getHours() < 6 ? 0 : 1); return eve && (h >= 23 || h < 6) ? { f: feedOf(10, pickRatio((m - t) / H, T)), t: m } : { f: feedOf(25, 1), t: x }; };
-    const push = (kind, due, extra) => { const t = Math.max(due, now); steps.push({ kind, due, t, now: due <= now + .5 * H, ...extra }); jar.step(kind, extra); return t; };
+    const push = (kind, due, extra) => { const t = Math.max(due, now); steps.push({ kind, ...extra, due, t, now: due <= now + .5 * H }); jar.step(kind, extra); return t; };
     let cur;
 
     if (st.loc === 'counter') {
@@ -310,7 +332,7 @@
     push('mix', mixT, { need }); out.mixAt = mixT;
     if (s.stay === 'fridge') { const z = nap(mixT + .5 * H); push('after2', mixT + .5 * H, fit(z.f, 0, have())); push('fridge2', z.t); }
     else push('after2', mixT + .5 * H, fit(feedOf(10, cap), 0, have()));
-    push('bake', eve ? eveBake(mixT, kitchen(s, now, mixAt), need / s.loaves / 4) : at(day, 10), eve ? { eve } : {});
+    const bk = bakeStep(Math.max(mixT, now), s, kitchen(s, now, mixAt), need); push('bake', bk.due ?? at(day, 10), bk);
     return out;
   }
 
