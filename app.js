@@ -278,7 +278,8 @@ function starterPage() {
    ${p.daily ? '' : manyRow()}
    <div class="set"><div><b>Protein in your flour</b><br><span class="soft small">It’s on the bag. More protein holds more water</span></div><div class="unit"><input id="protein" type="number" inputmode="decimal" min="7" max="17" step="0.1" value="${S.protein || ''}" placeholder="${{ low: '9', high: '13' }[S.flour] || '11'}" aria-label="Protein in your flour, in percent">%</div></div>
    ${RX() ? `<div class="set"><div><b>Starter per bread</b><br><span class="soft small">From your recipe “${esc(RX().title)}”</span></div><b>${perLoaf()} g</b></div>` : `<div class="set"><div><b>Starter per bread</b>${suggest(S.starter)}</div>${stepper('starter', `${perLoaf()} g`)}</div>
-   <div class="set"><div><b>Next recipe</b><br><span class="soft small">${fresh() ? 'Worked out from scratch every time' : 'Starts from what you used last time'}</span></div><div class="seg" role="group" aria-label="Next recipe">${[['last', 'Like last time'], ['fresh', 'From scratch']].map(([k, t]) => `<button data-a="iter:${k}" aria-pressed="${k === (S.iter || 'last')}">${t}</button>`).join('')}</div></div>`}`)}
+`}
+   <div class="set"><div><b>After each bread</b><br><span class="soft small">${fresh() ? 'The standard recipe goes back to its original amounts.' : 'The standard recipe keeps the amounts you used.'}${DOUGHS.length ? ' Your own recipes stay as you wrote them.' : ''}</span></div><div class="seg" role="group" aria-label="After each bread">${[['last', 'Keep my amounts'], ['fresh', 'Back to original']].map(([k, t]) => `<button data-a="iter:${k}" aria-pressed="${k === (S.iter || 'last')}">${t}</button>`).join('')}</div></div>`)}
    ${(t => group('Making the dough', `<div class="set"><div><b>I mix it in the</b><br><span class="soft small">${MIXSUB[S.mix || 'morning']}</span></div>${seg('mix', MIX, S.mix || 'morning')}</div>
    <div class="set"><div><b>Around</b></div>${stepper(MIXKEY(), clock(t.mix))}</div>
    <p>Feed the starter ${t.eve ? 'the same morning' : 'the evening before'}, at ${clock(t.feed)}. <span class="soft">I work that out for you.</span></p>`))(E.times(S, p.T))}
@@ -427,12 +428,13 @@ function recipe() {
   const jar = s.jar ? restOf() : null;
   if ((s.foldwait || s.foldstep) && !done[s.id]) extra += foldWhen(D, tick, s);
   if (s.bulk && D.risen) extra += D.risen > now() ? say('risen', `Likely ready around ${when(D.risen)}`, `Counted from ${when(D.m0)}${D.coldH ? ', with the time in the fridge taken into account' : ''}. Start looking an hour before.${nightTip(D)}`) : say('risen', 'It should be ready by now', `It was due around ${when(D.risen)}, so look at the sample.${D.late ? ' If it has risen too far, go on straight away.' : ''}`);
+  if (s.bulk) extra += lookTimer(D, tick, !!done.bulk);
   if (s.temp) extra += doughTemp(D, s);
   if (s.cold) { const t = D.shaped || Math.max(now(), !done.bulk && D.risen || 0); extra += say('bakewin', `Bake it between ${span(t + D.from * H, t + D.to * H)}`, BK.over || D.coldH ? 'Shorter than usual, because of ' + (BK.over ? 'how far it rose' : 'the time it already spent in the fridge') + '.' : ''); }
   if (s.chilled && BK.mode !== 'same' && D.shaped && !done[s.id]) extra += now() < D.bakeFrom ? say('bakewin', `The dough is best from ${when(D.bakeFrom)}`, 'You can bake it now, but it will be paler and milder.') : now() > D.bakeTo ? say('bakewin', 'Bake it as soon as you can', 'It has been in the fridge longer than planned. It may come out a little flatter.') : say('bakewin', `Ready to bake, until about ${when(D.bakeTo)}`);
   if ((s.cold || s.chilled) && BK.mode !== 'same' && !(s.chilled && done[s.id])) extra += BK.loaves === 2 ? `<div class="set"><div><b>Baking only one now?</b><br><span class="soft small">The other can wait in the fridge for up to ${restH(1) >= 24 ? `${Math.floor(restH(1) / 12)} days` : `${restH(1) * 2} hours`}</span></div><button data-a="save">Save the other</button></div>` : `<div class="set"><div><b>Not baking it yet?</b></div><button data-a="save">Save for later</button></div>`;
   if (s.kind === 'fold' && D.late) extra += say('late', 'The dough has been out a long time', 'If it is soft and full of bubbles, it has risen too far, and folding won’t bring it back. Go on to shaping, or bake it in a tin.');
-  const ring = s.timer || (s.foldwait && !done[s.id] && tick);
+  const ring = s.timer || ((s.foldwait || s.bulk) && !done[s.id] && tick);
   const T1 = !s.timer ? '' : `<div class="timer">${tick ? `<div>${s.tl ? `<b>${s.tl}</b>` : ''}<div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">${ends(tick, isPhone(BK, s.id))}</span></div><button data-a="stop">Clear</button>` : `<div>${s.tl ? `<b>${s.tl}</b>` : ''}${opened.has('q-wheel') ? wheel(minsFor(s)) : `<button class="num len" id="len" data-a="wheel" aria-label="${minsFor(s)} minutes. Change it">${minsFor(s)} min<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></button>`}</div>${startBtn("time", s.timer, minsFor(s))}`}</div>`;
   extra += T1;
   const bell = !(ring && !S.rang && !IPHONE) ? '' : trial ? `<div class="set"><div><b>Lock the phone now</b><br><span class="soft small">It rings in a moment</span></div><button data-a="notrial">Cancel</button></div>` : `<div class="set"><div><b>Try the bell with the screen off</b><br><span class="soft small">Tap, then lock the phone. It rings after 20 seconds</span></div><button data-a="trial">Try it</button></div>`;
@@ -459,6 +461,14 @@ function foldWhen(D, tick, s) {
   if (!D.foldAt) return say('fold', BK.eve ? 'Fold it about 45 minutes after you made it round' : 'Fold it about 2 hours after you made it round');
   if (tick) return `<div class="timer"><div><div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">${ends(tick, isPhone(BK, s.id))}</span></div><button data-a="stop">Clear</button></div>`;
   return D.foldAt > now() + 60e3 ? `<div class="timer"><div><div class="num">${hm(near(D.foldAt))}</div>${q('fold', 'Time for the fold', why)}</div>${startBtn("until", Math.round(D.foldAt), minsTo(D.foldAt))}</div>` : say('fold', 'It has rested long enough, go on and fold it');
+}
+// The timer for the sample: it rings an hour before the dough is likely ready, and after that it is half an hour at a time. It follows the dough (reading)
+const LOOK = 30, lookAt = D => D.risen && D.risen - H > now() + 60e3 ? Math.ceil((D.risen - H) / 300e3) * 300e3 : null;
+function lookTimer(D, tick, done) {
+  const at = lookAt(D), q = isPhone(BK, 'bulk');
+  if (tick) return `<div class="timer"><div><b>Look at the sample</b><div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">${ends(tick, q)}${!q && tick - now() > 4 * H ? '<br>Open the app once before then, so it can ring' : ''}</span></div><button data-a="stop">Clear</button></div>${q && at && Math.abs(at - tick) > 15 * 60e3 ? say('look', `Better to look around ${when(at)} instead`, 'Your iPhone still rings at the old time. Clear the timer and start a new one.') : ''}`;
+  if (done || !D.risen) return '';
+  return `<div class="timer"><div><b>${at ? 'Look at the sample' : 'Look now, and again in'}</b><div class="num">${at ? hm(at) : `${LOOK} min`}</div></div>${at ? startBtn('until', at, minsTo(at)) : startBtn('time', LOOK, LOOK)}</div>`;
 }
 const nightTip = D => (h => h >= 23 || h < 6)(new Date(D.risen).getHours()) ? BK.eve ? ' Too early for you? Leave the bowl somewhere cooler overnight.' : ' Too late for you? Use “I have to stop for now” below and put it in the fridge.' : '';
 // How warm the dough is inside, and what that does to the rest
@@ -587,7 +597,7 @@ const RATE = 8000, RING = 60;
 const running = () => [...(trial ? [{ k: '', id: 'trial', t: trial.t }] : []), ...SLOTS.flatMap(k => { const b = BKS[k]; return b && !b.hold && !b.cold ? Object.entries(b.timers || {}).filter(([id, t]) => !foldDone(b, id) && (!b.done?.[id] || rings(b, id, +t))).map(([id, t]) => ({ k, id, t: +t, q: isPhone(b, id) })) : []; })];
 // A timer someone started keeps going, also when its step is ticked off by accident. The rest before a fold is over once the fold is done
 const rings = (b, id, t) => t > now() - 10 * 60e3 && !foldDone(b, id);
-const foldDone = (b, id) => !!(b.done || {})[id === 'rest3' ? 'fold' : /^x\d+r$/.test(id) ? id.slice(0, -1) : ''];
+const foldDone = (b, id) => !!(b.done || {})[id === 'rest3' ? 'fold' : id === 'bulk' ? (b.done?.divide ? 'divide' : 'shape') : /^x\d+r$/.test(id) ? id.slice(0, -1) : ''];
 let bell = null, hush1 = null;
 function bellPcm() {
   const p = new Int16Array(RATE * 3);
@@ -903,6 +913,8 @@ function reading(v, t) {
   if (reopened) { for (const s of L.slice(from)) { delete done[s.id]; delete tm[s.id]; } o.over = false; }
   const D = E.dough({ ...BK, ...o, done }, now());
   if (tm.rest3 && !(isPhone(BK, 'rest3') && !done.fold)) { if (!done.fold && !D.noFold && D.foldAt > now()) tm.rest3 = Math.round(D.foldAt); else delete tm.rest3; }
+  // The timer for the sample moves along. When the dough turns out to be further than thought it rings within half an hour, never not at all
+  if (tm.bulk > now() && !isPhone(BK, 'bulk')) tm.bulk = lookAt(D) || Math.min(tm.bulk, now() + LOOK * 60e3);
   closeDlg(); change({ ...o, done, timers: tm }, `${deg(T)} saved.${reopened ? ' “Let it rise” is open again.' : ''}`);
 }
 // The log entry for this dough follows the amount set in the recipe
