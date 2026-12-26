@@ -65,7 +65,7 @@ function dbStore(db) {
   last('bakes', 120, setBreads); last('notes', 120, L => NOTES = L);
   store = db.store || { set: (p, v) => queue(p, () => db.doc(p).set(v)), del: p => queue(p, () => db.doc(p).delete()) };
 }
-const saveS = o => { if (!ready) return; S = { ...S, ...o }; store.set('state/settings', S); render(); };
+const saveS = o => { if (!ready) return; const was = S; S = { ...S, ...o }; store.set('state/settings', S, was); render(); };
 const fold = (id, title, hint, body) => `<details data-k="${id}" ${opened.has(id) ? 'open' : ''}><summary><b>${title}</b>${hint ? `<span class="soft small">${hint}</span>` : ''}</summary><div class="body">${body}</div></details>`;
 document.addEventListener('toggle', e => { const k = e.target.dataset?.k; if (k) e.target.open ? opened.add(k) : opened.delete(k); }, true);
 // A heading with a "?" that unfolds the rest
@@ -99,7 +99,7 @@ const when = t => `${hm(near(t))}${dayDiff(t) ? ' ' + long(t) : ''}`;
 const saveB = o => { if (!ready) return; BK = BKS[slot] = { ...BK, ...o }; store.set('state/' + slot, BK); render(); };
 const rid = () => now().toString(36) + Math.random().toString(36).slice(2, 7);
 function log(list, msg) {
-  if (!ready) return; const ids = list.map(e => { const id = rid(), v = { ...e, t: e.t || now() }; EV = [...EV.filter(x => x.id !== id), { id, ...v }]; store.set('events/' + id, v); return id; });
+  if (!ready) return; const ids = list.map(e => { const { id = rid(), ...o } = e, v = { ...o, t: o.t || now() }; EV = [...EV.filter(x => x.id !== id), { id, ...v }]; store.set('events/' + id, v); return id; });
   toast(msg, () => ids.forEach(drop)); render(); return ids;
 }
 const drop = id => { EV = EV.filter(e => e.id !== id); store.del('events/' + id); render(); };
@@ -223,7 +223,7 @@ function setup() {
     + (su.days.length === 7 ? '' : row('When do you like to feed it?', 'On days without dough', step('feed', clock(su.feed))))
     + row('How many breads at a time?', '', pick('loaves', [[1, '1'], [2, '2']], su.loaves))
     + row('How warm is your kitchen?', '', step('temp', deg(su.temp))), 'tint')}
-  <section class="part"><div class="in">${suErr ? `<p class="warn" role="alert">${suErr}</p>` : ''}<button class="go" data-a="sudone">Make my plan</button></div></section>`;
+  <section class="part"><div class="in">${suErr ? `<p class="warn" role="alert">${suErr}</p>` : ''}<button class="go" data-a="sudone">Make my plan</button>${SITE_APP ? '<button class="txt" style="justify-self:center" data-a="uncopy">Have a copy from before? Put it back</button>' : ''}</div></section>`;
 }
 function setupDone() {
   const g = su.g === '' ? null : Math.round(+su.g), t = su.fed ? +new Date(su.fed) : null, loc = su.loc || su.stay, n = now();
@@ -772,7 +772,7 @@ document.addEventListener('click', e => {
     const s = L[BK.i], first = !BK.done[s.id] && s.id === 'weigh' && !BK.logged, was = prior();
     saveB({ done: { ...BK.done, [s.id]: BK.done[s.id] || now() }, i: Math.min(L.length - 1, BK.i + 1) });
     if (first && was && !BK.recount) { saveB({ logged: true, mixAt: was.t, usedId: was.id }); if (BK.touched) relog(); }
-    else if (first) { const [usedId] = log([{ kind: 'used', g: BK.a.starter }], `Logged ${BK.a.starter} g of starter as used`); saveB({ logged: true, usedId }); }
+    else if (first) { const [usedId] = log([{ id: 'u' + BK.t.toString(36), kind: 'used', g: BK.a.starter }], `Logged ${BK.a.starter} g of starter as used`); saveB({ logged: true, usedId }); }
     scrollTo(0, 0);
   }
   if (a === 'back') { saveB({ i: Math.max(0, BK.i - 1) }); scrollTo(0, 0); }
@@ -811,9 +811,10 @@ document.addEventListener('click', e => {
   if (a === 'pic') { picIn.dataset.at = k; picIn.click(); }
   if (a === 'nopic') { if (k === 'dlg') { draft.photo = null; picShow(); } else { const p = BK.photo, t = BK.t, at = slot; setPic(slot, null); picDrop(p); render(); toast('Photo removed', () => { if (BKS[at]?.t === t) { setPic(at, p); render(); } }); } }
   if (a === 'see') seePic(k);
+  // Named after the bake, not at random: finished on two phones it is still one bread, and its starter is only logged once
   if (a === 'finish') {
     clearTimeout(typing); const r = Recipe.RESULTS.find(r => r[0] === BK.res), said = ($('say-' + slot)?.value ?? BK.say ?? '').trim(), { timers, phone, i, on, logged, touched, hold: _h, nt, jr, sp, set, ...all } = BK;
-    store.set('bakes/' + rid(), JSON.parse(JSON.stringify({ ...all, t: now(), started: BK.t, res: BK.res || null, adj: BK.adj || 0, shift: E.shift(BK.dough, BK.a.pct, BK.adj), wet: BK.recipe?.wet ?? S.wet ?? 0, flour: S.flour, say: said, next: (({ flour, water }) => ({ flour, water }))(nextA()) }))); if (r?.[2]) saveS({ adj: bend(r) }); endBK(); toast(said ? 'Enjoy the bread. A note will be ready for the next one' : 'Enjoy the bread'); go('starter'); }
+    store.set('bakes/b' + BK.t.toString(36), JSON.parse(JSON.stringify({ ...all, t: now(), started: BK.t, res: BK.res || null, adj: BK.adj || 0, shift: E.shift(BK.dough, BK.a.pct, BK.adj), wet: BK.recipe?.wet ?? S.wet ?? 0, flour: S.flour, say: said, next: (({ flour, water }) => ({ flour, water }))(nextA()) }))); if (r?.[2]) saveS({ adj: bend(r) }); endBK(); toast(said ? 'Enjoy the bread. A note will be ready for the next one' : 'Enjoy the bread'); go('starter'); }
 });
 // Earliest time the dough can have gone into the fridge: after the last thing done to it
 const D0 = () => Math.max(BK.mixAt || 0, ...Object.values(BK.done || {}), ...(BK.colds || []).map(c => c.end));
@@ -958,6 +959,7 @@ async function accountSend(f) {
   } catch (e) { d.busy = false; go.disabled = false; go.textContent = was; no(WHY[e?.code] || (e instanceof TypeError ? WHY['auth/network-request-failed'] : 'That didn’t work. Try again.')); }
 }
 // Puts a whole set of data in without taking anything away: only what is missing is written. Settings only into an empty place. A bake in progress goes into a free slot
+const canon = v => JSON.stringify(v, (_, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort((a, b) => a[0] < b[0] ? -1 : 1)) : x);
 async function merge(to, d, P, slots, step = () => {}) {
   const have = await to.read(true), L = [], empty = !have['state/settings'], n = P.length; let i = 0;
   for (const [id, b] of P) { step(`Photo ${++i} of ${n}.`); await to.putPhoto(id, b); } // photos first, so a bread never points at one that isn’t there
@@ -969,7 +971,7 @@ async function merge(to, d, P, slots, step = () => {}) {
   if (slots || empty) for (const p of SLOT) if (d[p]?.on && !SLOT.some(q => have[q]?.on && have[q].t === d[p].t)) { const q = free.includes(p) ? p : free[0]; if (!q) { late.push(p); continue; } free.splice(free.indexOf(q), 1); L.push([q, d[p]]); }
   L.sort((a, b) => a[0].startsWith('state/') - b[0].startsWith('state/')); // settings last: until they are there, trying again starts from the beginning
   step('Almost done.'); if (L.length) await to.write(L);
-  const got = await to.read(true); for (const [p, v] of L) if (JSON.stringify(got[p]) !== JSON.stringify(v)) throw Error('not saved: ' + p);
+  const got = await to.read(true); for (const [p, v] of L) if (canon(got[p]) !== canon(v)) throw Error('not saved: ' + p);
   return { put: L.length, late };
 }
 const photoIds = d => [...new Set(Object.values(d).map(x => x?.photo).filter(x => typeof x === 'string' && /^[\w-]{1,60}$/.test(x)))];
