@@ -543,7 +543,7 @@ function render() { E.fridge = S.fridge;
   if (gate) patch($('app'), gatePage()); else if (ready || EV.length) patch($('app'), tab === 'starter' ? starter() : tab === 'community' ? community() : recipe());
   for (const t of ['starter', 'recipe', 'community']) tab === t ? $('tab-' + t).setAttribute('aria-current', 'page') : $('tab-' + t).removeAttribute('aria-current');
   { const s = !gate && tab === 'recipe' && BK && !BK.cold ? (L => L[Math.min(BK.i, L.length - 1)])(Recipe.steps(BK, BK.a, E)) : null; document.documentElement.dataset.half = s?.sleep ? 'night' : s?.bake ? 'bake' : ''; } // baking day has its own colours
-  keep(); window.jarPlay?.arm(); window.bakeArt?.arm();
+  keep(); drawTalk(); window.jarPlay?.arm(); window.bakeArt?.arm();
   if (f?.isConnected && f.id === (id || '') && f.dataset?.a === act) return;
   if (id && $(id)) $(id).focus({ preventScroll: true }); else if (act) document.querySelector(`#app [data-a="${CSS.escape(act)}"]`)?.focus({ preventScroll: true });
 }
@@ -987,15 +987,92 @@ function hear(kind, L) {
   for (let i = 0; i < P.length; i += 30) { const part = P.slice(i, i + 30); for (const [what, to] of [['cheers', CHEERS], ['talk', SAYS]]) unhear.push(C.community.hear(what, part, D => { for (const p of part) to[p] = []; for (const d of D) to[d.post]?.push(d); render(); })); }
   old.forEach(f => f());
 }
+const HEART = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.300C5.500 15.800 3 12.600 3 9.100A4.700 4.700 0 0 1 12 7.200a4.700 4.700 0 0 1 9 1.900c0 3.500-2.500 6.700-9 11.200z"/></svg>';
+const face = k => k === 'like' ? HEART : `<img src="art/emo-${k}.webp" alt="" width="32" height="32" draggable="false">`, talkOf = id => [...(SAYS[id] || [])].sort((a, b) => a.t - b.t);
+// The line under a post: Like, Comment, and what others gave. One reaction per person; the first version allowed several at once, and those stay until that person picks a new one
 function chat(p, kind) {
-  const id = `${kind}/${p.id}`, H = CHEERS[id] || [], L = [...(SAYS[id] || [])].sort((a, b) => a.t - b.t), all = opened.has('talk-' + id), own = H.find(x => x.mine)?.on || [], few = all ? L : L.slice(-2);
-  return `<div class="emos" role="group" aria-label="Reactions">${EMO.map(([k, t]) => { const n = H.filter(x => x.on?.includes(k)).length; return `<button data-a="cheer:${esc(id)}:${k}" aria-pressed="${own.includes(k)}" aria-label="${t}${n ? `, ${n}` : ''}">${k === 'like' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.300C5.500 15.800 3 12.600 3 9.100A4.700 4.700 0 0 1 12 7.200a4.700 4.700 0 0 1 9 1.900c0 3.500-2.500 6.700-9 11.200z"/></svg>' : `<img src="art/emo-${k}.webp" alt="" width="32" height="32">`}${n ? `<span>${n}</span>` : ''}</button>`; }).join('')}</div>
-  ${L.length > few.length ? `<button class="txt" data-a="talkall:${esc(id)}">Show all ${L.length} comments</button>` : ''}${few.map(c => `<div class="cmt"><div><b>${esc(c.name)}</b> <span class="soft small">${dname(c.t)}</span><p class="lines">${esc(c.text)}</p></div>${c.mine || p.mine ? `<button class="txt" data-a="unsay:${esc(c.id)}">Delete</button>` : ''}</div>`).join('')}
-  <div class="sayit"><textarea id="c-${esc(id)}" rows="1" maxlength="500" placeholder="Write a comment" aria-label="Write a comment">${esc(typed[id])}</textarea><button data-a="talk:${esc(id)}">Send</button></div>`;
+  const id = `${kind}/${p.id}`, H = CHEERS[id] || [], mine = H.find(x => x.mine)?.on || [], k = EMO.map(e => e[0]).filter(x => mine.includes(x)).pop(), n = talkOf(id).length;
+  const top = EMO.map(([x], i) => [x, H.filter(h => h.on?.includes(x)).length, i]).filter(x => x[1]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).slice(0, 3);
+  return `<div class="does"><button class="like" data-a="cheer:${esc(id)}" aria-pressed="${!!k}" aria-label="${k ? `${EMO.find(e => e[0] === k)[1]}, tap to take it back` : 'Like'}. Hold for more reactions" data-on="${k || ''}"><i>${face(k || 'like')}</i><span>${k ? EMO.find(e => e[0] === k)[1] : 'Like'}</span></button><button data-a="talks:${esc(id)}" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.500h16v11h-8.500L7 20.500v-4H4z"/></svg><span>${n ? `${n} comment${n > 1 ? 's' : ''}` : 'Comment'}</span></button>${top.length ? `<span class="got" role="img" aria-label="${H.length} reaction${H.length > 1 ? 's' : ''}">${top.map(x => `<i class="e-${x[0]}">${face(x[0])}</i>`).join('')}<b>${H.length}</b></span>` : ''}</div>`;
 }
+// What you see is changed at once, so two quick taps both count
+function cheer(id, k) { const on = k ? [k] : []; CHEERS[id] = [...(CHEERS[id] || []).filter(x => !x.mine), ...(k ? [{ post: id, on, mine: 'x' }] : [])]; render(); C.community.cheer(id, on); }
+
+// ---------- the reactions: hold Like (or rest the mouse on it), slide to one and let go, or tap it
+const FX = !matchMedia('(prefers-reduced-motion:reduce)').matches; let press = null, reacts = null, hover = 0, skip = 0;
+const likeBtn = id => document.querySelector(`#app [data-a="cheer:${CSS.escape(id)}"]`);
+function openReacts(b, focus) {
+  closeReacts(); const id = b.dataset.a.slice(6), box = document.createElement('div'), on = b.dataset.on, r = b.getBoundingClientRect(); ls.set('sl-hold', 1);
+  box.id = 'reacts'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Reactions'); box.innerHTML = EMO.map(([k, t], i) => `<button data-a="react:${esc(id)}:${k}" aria-label="${t}" aria-pressed="${k === on}" style="--i:${i}"><em>${t}</em><i class="e-${k}">${face(k)}</i></button>`).join('');
+  document.body.append(box); const w = box.offsetWidth, h = box.offsetHeight, up = r.top - h - 10 > 34; box.style.left = Math.max(10, Math.min(document.documentElement.clientWidth - w - 10, r.left - 6)) + 'px'; box.style.top = (up ? r.top - h - 10 : r.bottom + 34) + 'px';
+  reacts = { id, box, b }; navigator.vibrate?.(8); if (focus) box.firstChild.focus();
+}
+function closeReacts() { const x = reacts; if (!x) return; reacts = null; clearTimeout(hover); const back = x.box.contains(document.activeElement); x.box.removeAttribute('id'); x.box.className = 'gone'; x.box.inert = true; setTimeout(() => x.box.remove(), 160); if (back) likeBtn(x.id)?.focus({ preventScroll: true }); }
+function react(id, k, from) { const at = (from || likeBtn(id))?.querySelector('i').getBoundingClientRect(); closeReacts(); cheer(id, k); if (at) fly(id, k, at); }
+// Every bread has its own move: the loaf rises, the croissant jumps, the toast pops up, the baguette spins and the pretzel can't stop laughing
+const MOVE = {
+  like: [750, 'scale(1)', 'scale(1.6)', 'scale(1.15)', 'scale(1.75)', 'scale(1.4)'],
+  loaf: [950, 'scale(1)', 'scale(2,.95)', 'scale(1.45,2.35)', 'scale(2.1,1.6)', 'scale(1.7,1.95)', 'scale(1.8)'],
+  croissant: [950, 'scale(1)', 'translateY(6px) scale(1.9,1.3)', 'translateY(-46px) rotate(-28deg) scale(1.8)', 'translateY(-30px) rotate(26deg) scale(1.8)', 'translateY(0) rotate(-12deg) scale(1.95,1.6)', 'scale(1.8)'],
+  toast: [1000, 'scale(1)', 'translateY(16px) scale(1.6,1.1)', 'translateY(-70px) rotate(190deg) scale(1.8)', 'translateY(0) rotate(360deg) scale(2,1.5)', 'translateY(-13px) rotate(352deg) scale(1.8)', 'rotate(360deg) scale(1.8)'],
+  baguette: [950, 'scale(1)', 'rotate(-42deg) scale(1.7)', 'translateY(-24px) rotate(330deg) scale(1.9)', 'rotate(742deg) scale(1.85)', 'rotate(712deg) scale(1.8)', 'rotate(720deg) scale(1.8)'],
+  pretzel: [950, 'scale(1)', 'rotate(-15deg) scale(1.8)', 'translateY(-6px) rotate(14deg) scale(1.9)', 'rotate(-14deg) scale(1.8)', 'translateY(-6px) rotate(12deg) scale(1.9)', 'rotate(-9deg) scale(1.8)', 'rotate(6deg) scale(1.8)', 'scale(1.8)'] };
+function fly(id, k, at) {
+  const icon = likeBtn(id)?.querySelector('i'); if (!FX || !icon?.animate) return; const to = icon.getBoundingClientRect(), [ms, ...m] = MOVE[k], land = 230, size = 32, x = at.left + at.width / 2 - size / 2, y = at.top + at.height / 2 - size / 2;
+  const add = s => { const e = document.createElement('i'); e.className = 'fx e-' + k; e.innerHTML = face(k); e.style.cssText = `left:${x}px;top:${y}px;${s}`; document.body.append(e); return e; };
+  const big = add(''); icon.animate([{ opacity: 0 }, { opacity: 0 }], { duration: ms + land - 30 });
+  big.animate(m.map(t => ({ transform: t, easing: 'ease-in-out' })), { duration: ms, fill: 'forwards' }).onfinish = () => {
+    big.animate([{ transform: m.at(-1) }, { transform: `translate(${to.left + to.width / 2 - x - size / 2}px,${to.top + to.height / 2 - y - size / 2}px) scale(${to.width / size})` }], { duration: land, easing: 'cubic-bezier(.5,0,.8,.5)', fill: 'forwards' }).onfinish = () => { big.remove(); likeBtn(id)?.querySelector('i').animate([{ transform: 'scale(.7)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' }); };
+  };
+  for (let i = 0; i < 7; i++) { const e = add('opacity:0'), a = (i / 7 + .04) * 2 * Math.PI, d = 44 + i % 3 * 11; e.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) scale(.5) rotate(${i % 2 ? 50 : -50}deg)`, opacity: 1, offset: .6 }, { transform: `translate(${Math.cos(a) * d * 1.15}px,${Math.sin(a) * d * 1.15 + 14}px) scale(.25) rotate(${i % 2 ? 80 : -80}deg)`, opacity: 0 }], { duration: 720, delay: ms * .42, easing: 'ease-out' }).onfinish = () => e.remove(); }
+}
+// A tap beside the breads only closes them: it must not also open the link or button behind
+let eat = 0; document.addEventListener('click', e => { if (now() < eat) { eat = 0; e.preventDefault(); e.stopPropagation(); } }, true);
+const under = e => { if (!reacts) return null; const r = reacts.box.getBoundingClientRect(); if (e.clientY < r.top - 60 || e.clientY > r.bottom + 70 || e.clientX < r.left - 24 || e.clientX > r.right + 24) return null; return [...reacts.box.children].find(b => e.clientX < b.getBoundingClientRect().right) || reacts.box.lastChild; };
+document.addEventListener('pointerdown', e => {
+  if (reacts && !reacts.box.contains(e.target) && !(e.pointerType === 'mouse' && reacts.b.contains(e.target))) { const same = reacts.b.contains(e.target); closeReacts(); if (e.pointerType !== 'mouse') eat = now() + 700; if (same) { skip = now() + 700; return; } }
+  const b = e.isPrimary && !e.button && e.target.closest?.('.like'); if (b) press = { id: e.pointerId, b, x: e.clientX, y: e.clientY, t: setTimeout(() => { if (press) { press.open = true; openReacts(b); } }, 330) };
+});
+document.addEventListener('pointermove', e => {
+  if (press?.id !== e.pointerId) return; const far = Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10;
+  if (!press.open) { if (far) { clearTimeout(press.t); press = null; } return; }
+  if (far) press.slid = true; if (!press.slid || !reacts) return; const o = under(e); for (const b of reacts.box.children) b.classList.toggle('at', b === o);
+});
+document.addEventListener('pointerup', e => { if (press?.id !== e.pointerId) return; const p = press; press = null; clearTimeout(p.t); if (!p.open) return; skip = now() + 700; if (!p.slid || !reacts) return; const o = under(e); if (o) react(reacts.id, o.dataset.a.split(':')[2], o); else closeReacts(); });
+document.addEventListener('pointercancel', e => { if (press?.id !== e.pointerId) return; clearTimeout(press.t); if (press.open) closeReacts(); press = null; });
+document.addEventListener('touchmove', e => { if (press?.open && e.cancelable) e.preventDefault(); }, { passive: false }); // sliding along the breads must not scroll the page
+document.addEventListener('contextmenu', e => { if (e.target.closest?.('.like,#reacts')) e.preventDefault(); });
+document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse' || press) return; const b = e.target.closest?.('.like'), inside = b && reacts?.b === b || e.target.closest?.('#reacts'); if (inside) return clearTimeout(hover); clearTimeout(hover); if (b) hover = setTimeout(() => { if (b.isConnected) openReacts(b); }, 500); else if (reacts) hover = setTimeout(closeReacts, 400); });
+document.addEventListener('scroll', e => { if (e.target === document && !press?.open) closeReacts(); }, true);
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowUp' && e.target.closest?.('.like')) { e.preventDefault(); openReacts(e.target.closest('.like'), true); }
+  else if (reacts?.box.contains(e.target) && /^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); (e.key === 'ArrowLeft' ? e.target.previousSibling : e.target.nextSibling)?.focus(); }
+  else if (e.key === 'Escape' && !$('dlg').open) { if (reacts) closeReacts(); else if (sheet) closeTalk(); }
+});
+
+// ---------- the comments, in a sheet over the page. Not a <dialog>: messages with Undo and "Delete this comment?" must be able to lie on top of it
+let sheet = null, grab = null, wasAt = 0;
+const postAt = id => { const [k, x] = id.split('/'), L = FEED[k]; return Array.isArray(L) ? L.find(p => p.id === x) : null; };
+function drawTalk() {
+  if (!sheet) return; const p = postAt(sheet), id = sheet; if (!p || tab !== 'community') return closeTalk(); const L = talkOf(id), box = $('talks'), was = box.querySelector('.said'), low = !was || was.scrollHeight - was.scrollTop - was.clientHeight < 60, n = was?.querySelectorAll('.cmt').length;
+  patch(box, `<div class="card" role="dialog" aria-modal="true" aria-labelledby="talkt"><div class="top"><span class="grip" aria-hidden="true"></span><div><h2 id="talkt" tabindex="-1">Comments</h2><p class="soft small">${id.startsWith('cookbook') ? esc(p.title) : p.mine ? 'On your bread' : `On the bread by ${esc(p.name)}`}</p></div><button data-a="shut">Close</button></div>
+  <div class="said">${L.length ? L.map(c => `<div class="cmt" id="s-${esc(c.id)}"><div class="bub"><b>${esc(c.name)}</b><p class="lines">${esc(c.text)}</p></div><div class="meta"><span class="soft small">${dname(c.t)}</span>${c.mine || p.mine ? `<button class="txt" data-a="unsay:${esc(c.id)}">Delete</button>` : ''}</div></div>`).join('') : '<p class="soft none">No comments yet. Yours can be the first.</p>'}</div>
+  <div class="sayit"><textarea id="c-${esc(id)}" rows="1" maxlength="500" placeholder="Write a comment" aria-label="Write a comment">${esc(typed[id])}</textarea><button class="go" data-a="talk:${esc(id)}">Send</button></div></div>`);
+  const now_ = box.querySelector('.said'); if (low && now_.querySelectorAll('.cmt').length !== n) now_.scrollTop = now_.scrollHeight;
+}
+function openTalk(id) { closeReacts(); sheet = id; wasAt = scrollY; const box = $('talks'); box.innerHTML = ''; box.hidden = false; box.className = ''; $('app').inert = document.querySelector('nav').inert = true; drawTalk(); fit(); $('talkt')?.focus({ preventScroll: true }); }
+function closeTalk() { const id = sheet; if (!id) return; sheet = null; const box = $('talks'); $('app').inert = document.querySelector('nav').inert = false; box.className = 'out'; scrollTo(0, wasAt); setTimeout(() => { if (!sheet) { box.hidden = true; box.innerHTML = ''; } }, FX ? 220 : 0); document.querySelector(`#app [data-a="talks:${CSS.escape(id)}"]`)?.focus({ preventScroll: true }); }
+// The keyboard lies over the page on an iPhone: lift the sheet to its top edge
+document.addEventListener('click', e => { if (sheet && e.target === $('talks')) closeTalk(); });
+const fit = () => { const v = visualViewport; if (v && sheet) { const kb = Math.max(0, innerHeight - v.height - v.offsetTop); $('talks').style.setProperty('--kb', (kb > 60 ? kb : 0) + 'px'); $('talks').style.setProperty('--vh', v.height + 'px'); } };
+visualViewport?.addEventListener('resize', fit); visualViewport?.addEventListener('scroll', fit);
+// Pull the sheet down by its top to close it
+document.addEventListener('pointerdown', e => { const t = sheet && e.isPrimary && !e.target.closest('button') && e.target.closest('#talks .top'); if (t) { grab = { id: e.pointerId, y: e.clientY, d: 0, card: t.parentNode }; grab.card.style.transition = 'none'; } });
+document.addEventListener('pointermove', e => { if (grab?.id !== e.pointerId) return; grab.d = Math.max(0, e.clientY - grab.y); grab.card.style.transform = `translateY(${grab.d}px)`; });
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e => { if (grab?.id !== e.pointerId) return; const g = grab; grab = null; g.card.style.transition = ''; if (g.d > 90) closeTalk(); else g.card.style.transform = ''; });
 document.addEventListener('input', e => { if (e.target.id?.startsWith('c-')) typed[e.target.id.slice(2)] = e.target.value; });
 function postOf(p) {
-  const c = came(p); return `<article class="post" id="p-${esc(p.id)}"><div class="who"><h3>${esc(p.name)}</h3>${p.mine ? `<button class="txt" data-a="unshare:${esc(p.mine)}">Stop sharing</button>` : ''}</div>${shots(p, `Bread by ${p.name}`)}${p.two ? '<p class="soft small">Two breads, each with</p>' : ''}${amounts(p)}${c || p.say ? `<p>${c ? `<b>${SHORT[c[0]]}</b>${p.say ? '<br>' : ''}` : ''}${p.say ? `<span class="lines">${esc(p.say)}</span>` : ''}</p>` : ''}${chat(p, 'feed')}</article>`;
+  const c = came(p); return `<article class="post" id="p-${esc(p.id)}"><div class="who"><h3>${esc(p.name)}</h3>${p.mine ? `<button class="txt" data-a="unshare:${esc(p.mine)}">Stop sharing</button>` : ''}</div>${shots(p, `Bread by ${p.name}`)}<div class="told">${p.two ? '<p class="soft small">Two breads, each with</p>' : ''}${amounts(p)}${c || p.say ? `<p>${c ? `<b>${SHORT[c[0]]}</b>${p.say ? '<br>' : ''}` : ''}${p.say ? `<span class="lines">${esc(p.say)}</span>` : ''}</p>` : ''}</div>${chat(p, 'feed')}</article>`;
 }
 // A recipe is a name, a link and notes. The first ones had ingredients, a method and photos instead: those are still shown
 const linkOf = s => { try { const t = String(s || '').trim(), u = new URL(/^[a-z][a-z\d+.-]*:/i.test(t) ? t : 'https://' + t); return /^https?:$/.test(u.protocol) && /\.[a-z\d-]{2,}$/i.test(u.hostname) && u.href.length <= 500 ? u : null; } catch { return null; } };
@@ -1004,8 +1081,8 @@ const asLink = r => r && !r.link && !r.ing && /^https?:\/\/\S+$/.test((r.how || 
 function recOf(p) {
   p = asLink(p);
   const u = p.link && linkOf(p.link), old = p.ing || p.how;
-  return `<article class="post" id="r-${esc(p.id)}"><div class="who"><div><h3>${esc(p.title)}</h3><p class="soft small">${p.mine ? 'Yours' : `By ${esc(p.name)}`}</p></div>${p.mine ? `<button class="txt" data-a="editrec:${esc(p.mine)}">Edit</button>` : ''}</div>${shots(p, p.title)}${u ? `<a class="btn" href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">Open the recipe</a><p class="soft small host">${esc(u.hostname.replace(/^www\./, ''))}</p>` : ''}${p.notes ? `<p class="lines">${esc(p.notes)}</p>` : ''}
-  ${old ? `<details data-k="r-${esc(p.id)}" ${opened.has('r-' + p.id) ? 'open' : ''}><summary><b>The recipe</b></summary><div class="body">${p.ing ? `<h3>Ingredients</h3><p class="lines">${esc(p.ing)}</p>` : ''}${p.how ? `<h3>How to make it</h3><p class="lines">${esc(p.how)}</p>` : ''}</div></details>` : ''}${chat(p, 'cookbook')}</article>`;
+  return `<article class="post" id="r-${esc(p.id)}"><div class="who"><div><h3>${esc(p.title)}</h3><p class="soft small">${p.mine ? 'Yours' : `By ${esc(p.name)}`}</p></div>${p.mine ? `<button class="txt" data-a="editrec:${esc(p.mine)}">Edit</button>` : ''}</div>${shots(p, p.title)}${u || p.notes || old ? '<div class="told">' : ''}${u ? `<a class="btn" href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">Open the recipe</a><p class="soft small host">${esc(u.hostname.replace(/^www\./, ''))}</p>` : ''}${p.notes ? `<p class="lines">${esc(p.notes)}</p>` : ''}
+  ${old ? `<details data-k="r-${esc(p.id)}" ${opened.has('r-' + p.id) ? 'open' : ''}><summary><b>The recipe</b></summary><div class="body">${p.ing ? `<h3>Ingredients</h3><p class="lines">${esc(p.ing)}</p>` : ''}${p.how ? `<h3>How to make it</h3><p class="lines">${esc(p.how)}</p>` : ''}</div></details>` : ''}${u || p.notes || old ? '</div>' : ''}${chat(p, 'cookbook')}</article>`;
 }
 function community() {
   const head = `<div class="hero"><div class="in"><div class="wide"><h1>The Bread Community</h1><p>See what everyone is baking, and share your best recipes.</p></div></div></div>`;
@@ -1023,7 +1100,7 @@ function community() {
     body = '<button class="go" data-a="newrec">Share a recipe</button>' + (wait ? `<p class="soft">${wait}</p>` : !L.length ? '<p class="soft">No recipes yet. Pancakes, crackers, your best loaf: anything goes.</p>' : L.map(recOf).join(''))
       + (gone.length ? `<details class="bin" data-k="recbin" ${opened.has('recbin') ? 'open' : ''}><summary>Deleted recipes (${gone.length})</summary><p class="soft small">You can put a recipe back for 30 days.</p>${gone.map(r => `<div class="set"><div>${esc(r.title)}</div><button data-a="unrec:${esc(r.id)}">Put back</button></div>`).join('')}</details>` : '');
   }
-  return `${head}<section><div class="in">${tabs}${body}${more}</div></section>`;
+  return `${head}<section class="feed"><div class="in">${tabs}${body}${more}</div></section>`;
 }
 const show = html => { $('dlg').innerHTML = html; if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; $('dlgt').focus({ preventScroll: true }); };
 function openShare(b) {
@@ -1057,9 +1134,10 @@ function commDo(a, k, v) {
   if (a === 'older') { LIMIT[KIND()] = Math.min(200, LIMIT[KIND()] + STEP); render(); }
   else if (a === 'share') openShare(BREADS.find(b => b.id === k));
   else if (a === 'unshare') { const b = BREADS.find(b => b.id === k), p = Array.isArray(FEED.feed) && FEED.feed.find(p => p.mine === k); if (b?.shared) { putBread(noShare(b)); toast('No longer shared', () => putBread(b)); } else if (p) dropPost('feed', k, p.photos.map(x => x.slice(who.uid.length + 1))); }
-  else if (a === 'cheer') { const H = CHEERS[k] || [], own = H.find(x => x.mine)?.on || [], on = EMO.map(e => e[0]).filter(e => e === v ? !own.includes(e) : own.includes(e)); CHEERS[k] = [...H.filter(x => !x.mine), ...(on.length ? [{ post: k, on, mine: 'x' }] : [])]; render(); C.community.cheer(k, on); } // shown at once, so two quick taps both count
-  else if (a === 'talkall') { opened.add('talk-' + k); render(); }
-  else if (a === 'talk') { const el = $('c-' + k), t = el.value.trim(); if (!t) { el.focus(); return true; } el.value = ''; el.blur(); delete typed[k]; C.community.say(k, t.slice(0, 500), myName()); render(); }
+  else if (a === 'cheer') { if (now() < skip) { skip = 0; return true; } clearTimeout(hover); const has = (CHEERS[k] || []).some(x => x.mine); if (has) { closeReacts(); cheer(k, null); } else { react(k, 'like'); if (!ls.get('sl-hold')) { ls.set('sl-hold', 1); toast('Hold Like to pick a bread'); } } }
+  else if (a === 'react') { const b = reacts && [...reacts.box.children].find(b => b.dataset.a.endsWith(':' + v)); react(k, v, b); }
+  else if (a === 'talks') openTalk(k); else if (a === 'shut') closeTalk();
+  else if (a === 'talk') { const el = $('c-' + k), t = el.value.trim(); if (!t) { el.focus(); return true; } el.value = ''; delete typed[k]; C.community.say(k, t.slice(0, 500), myName()); render(); const l = document.querySelector('#talks .said'); if (l) l.scrollTop = l.scrollHeight; }
   else if (a === 'unsay') { const c = Object.values(SAYS).flat().find(c => c.id === k); if (c?.mine) { C.community.unsay(k); toast('Deleted', () => C.community.say(c.post, c.text, c.name, c.mine, c.t)); } else if (c) ask('Delete this comment?', `${esc(c.name)} wrote it on your post. It can’t be brought back.`, `<button type="button" class="go" data-a="unsayyes:${esc(k)}">Delete</button><button type="button" data-a="close">Cancel</button>`); }
   else if (a === 'unsayyes') { closeDlg(); C.community.unsay(k); toast('Deleted'); }
   else if (a === 'willshare') { saveB({ share: k === 'yes' }); }
