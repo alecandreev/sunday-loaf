@@ -969,7 +969,7 @@ addEventListener('pagehide', settle);
 // ---------- the community, only with an account: breads day by day, and recipes. Nothing gets there by itself; what is shared is a copy (account.js, community)
 let comm = 'breads', RECS = [], turn = Promise.resolve(); const FEED = { feed: null, cookbook: null }, STEP = 30, LIMIT = { feed: STEP, cookbook: STEP }, ears = {};
 const KIND = () => comm === 'breads' ? 'feed' : 'cookbook', myName = () => (prof?.name || '').trim() || 'A baker';
-const inTurn = f => turn = turn.then(f).catch(e => { console.warn(e); toast('That was not shared. Check your connection and try again.'); return e; }); // one after the other, so a slow photo can't bring back what was just taken away
+let queued = 0; const inTurn = f => (queued++, turn = turn.then(f).catch(e => { console.warn(e); toast('That was not shared. Check your connection and try again.'); return e; }).finally(() => queued--)); // one after the other, so a slow photo can't bring back what was just taken away
 const postBread = (b, old) => inTurn(() => C.community.post('feed', b.id, { t: b.t, name: myName(), flour: each(b, 'flour'), water: each(b, 'water'), starter: each(b, 'starter'), salt: each(b, 'salt'), ...(each(b, 'whole') ? { whole: each(b, 'whole') } : {}), two: b.loaves === 2, res: b.res || '', say: (b.say || '').trim().slice(0, 600) }, photosOf(b), photosOf(old).filter(p => !photosOf(b).includes(p))));
 const dropPost = (kind, id, P) => inTurn(() => C.community.remove(kind, id, [...new Set(P)]));
 // Shared only once the copy is on its way, so a bread never says it is shared when it isn't
@@ -1294,6 +1294,30 @@ function acc(a, k) {
   if (!ready) return false;
   if (a === 'logout') logOut(); else if (a === 'copy') saveCopy(); else if (a === 'uncopy') copyIn.click(); else if (a === 'putback') putBack(); else return false;
   return true;
+}
+
+// ---------- a new version comes by itself, on the website. stamp.sh writes BUILD here and in index.html at every commit.
+// The page is only reloaded when nothing can be lost: no timer that this page must ring, nothing half written, open or unsaved
+const BUILD = 'ce6453d569b8', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
+for (const t of ['pointerdown', 'keydown', 'input']) document.addEventListener(t, () => touched = now(), true);
+document.addEventListener('click', e => { if (e.target.type === 'file') touched = now() + 3 * 60e3; }, true); // the camera hides the page: coming back with a photo is not a quiet moment
+const calm = back => ready && !gate && (EV.length || who) && !running().some(x => !x.q) && !alarm && !trial && !$('dlg').open && !sheet && !reacts && !press && !pend && !still && !leaving && !queued && !$('toast').innerHTML && !(who && !synced)
+  && !Object.values(typed).some(t => t?.trim()) && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && !opened.has('q-wheel') && (document.hidden || now() - touched > (back ? 1500 : 60e3));
+async function renew(back) {
+  if (!SITE_APP || asking || !navigator.onLine) return; asking = true;
+  try {
+    if (!want && now() - looked > 60e3) { looked = now(); const v = (await (await fetch(`${location.pathname}?u=${now()}`, { cache: 'no-store' })).text()).match(/name="build" content="(\w+)"/)?.[1]; if (v && v !== BUILD) want = v; }
+    if (!want || !calm(back)) return; const [v, t] = (ls.get('sl-build') || '').split(' '); if (v === want && now() - t < 10 * 60e3) return; // it was just tried: never round in circles
+    // The phone keeps files for ten minutes. Fetch them all again first, or the old ones would open once more
+    const [page, ...L] = await Promise.all([location.pathname, ...FILES].map(async f => { const x = await fetch(f, { cache: 'reload' }); if (!x.ok) throw Error(f); return x.text(); }));
+    if (!page.includes(`content="${want}"`) || !L[FILES.indexOf('app.js')].includes(`BUILD = '${want}'`)) { want = ''; return; }
+    if (!calm(back)) return; ls.set('sl-build', `${want} ${now()}`); ls.set('sl-at', `${now()} ${Math.round(scrollY)}`); location.reload();
+  } catch {} finally { asking = false; }
+}
+if (SITE_APP) {
+  setInterval(() => { if (!document.hidden) renew(); }, 60e3); setTimeout(() => renew(true), 4000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) renew(true); });
+  const [t, y] = (ls.get('sl-at') || '').split(' '); if (t) { ls.del('sl-at'); if (now() - t < 30e3) { const w = setInterval(() => { if (now() - t > 60e3) clearInterval(w); if (!ready) return; clearInterval(w); scrollTo(0, +y); if ((ls.get('sl-build') || '').startsWith(BUILD)) toast('Sunday Loaf is updated'); }, 100); } }
 }
 
 // A new version reloads the page: put a half-filled dialog back
