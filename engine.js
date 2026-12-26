@@ -77,12 +77,15 @@
   const onceFor = (s, t) => s.once && s.once.day === ymd(t) ? s.once : null;
   const mixOf = (s, t) => onceFor(s, t)?.mix ?? t, feedAt = (s, t, tm) => onceFor(s, t)?.feed ?? at(t, tm.feed, tm.eve ? 0 : -1);
   const eveLate = mix => Math.min(mix + 3 * H, at(mix, 23));
-  // An evening dough: risen by morning, an hour for shaping, then at least 8 hours in the fridge
-  const eveBake = (mixT, T, pct) => Math.min(at(mixT, 22, 1), Math.ceil((mixT + (bulkHours(T, pct) + 9) * H) / (.5 * H)) * .5 * H);
+  // An evening dough: risen by morning, an hour for shaping, then the shortest time in the fridge
+  const eveBake = (mixT, T, pct) => Math.min(at(mixT, 22, 1), Math.ceil((mixT + (bulkHours(T, pct) + 1 + rest()[0]) * H) / (.5 * H)) * .5 * H);
 
   const FLOUR = { low: 60, mid: 70, high: 75 };
+  // How cold it is where the dough spends the night (settings.fridge, app.js hands it over). 8 to 24 hours is for 5 °C. The dough rises about
+  // twice as fast for every 6 degrees warmer, like HOURS above between 10 and 16, so a warmer place makes both ends shorter
+  const chill = () => 2 ** ((5 - (root.Engine.fridge ?? 5)) / 6), rest = () => [8 * chill(), 24 * chill()];
   // Time in the fridge: the dough needs hours to cool, so the first three still count for something, and it needs up to an hour to warm up again.
-  const coldLag = h => h - (.4 * Math.min(h, 3) + .05 * Math.max(0, h - 3)) + Math.min(1, h / 3);
+  const coldLag = h => h - (.4 * Math.min(h, 3) + .05 / chill() * Math.max(0, h - 3)) + Math.min(1, h / 3);
   // Dough temperature over time, from the readings taken. Between two readings it changes evenly, after the last one it stays.
   // Before the first one it went evenly from the planned temperature. But dough colder than the room can't have cooled down to that, so then it was that cold all along.
   function tempAt(b, m0, t) {
@@ -113,7 +116,7 @@
     if (foldAt && risen && foldAt > risen - .75 * H) { tight = true; foldAt = Math.max(last + .5 * H, risen - .75 * H); }
     const noFold = !!(risen && Math.max(now, foldAt || 0) > risen - .5 * H);
     // The cold rise starts when the dough goes in the fridge. Ticked hours after shaping it was only ticked late: then it counts from the shaping
-    const inn = d.fridge || (b.kept ? 0 : now), shaped = d.shape ? (inn > d.shape && inn - d.shape < 4 * H ? inn : d.shape) : null, over = b.over ? .5 : 1, from = Math.max(4, (8 - C) * over), to = Math.max(from + 4, Math.max(12, 24 - C) * over) * (b.kept ? 2 : 1); // a saved loaf may wait up to two days
+    const inn = d.fridge || (b.kept ? 0 : now), shaped = d.shape ? (inn > d.shape && inn - d.shape < 4 * H ? inn : d.shape) : null, over = b.over ? .5 : 1, k = chill(), from = Math.max(4, (8 - C) * over * k), to = Math.max(from + 4, Math.max(12, 24 - C) * over * k) * (b.kept ? 2 : 1); // a saved loaf may wait up to two days
     const warmAt = read && read.T < 22 && risen > now ? risenAt(b, m0, now, 25) : null;
     return { read, warmAt: warmAt && risen - warmAt > H ? warmAt : null, m0, need, risen, leftH, folds: x.length, foldAt, tight, noFold, coldH: C, shaped, from, to, bakeFrom: shaped && shaped + from * H, bakeTo: shaped && shaped + to * H, late: !!(risen && now > risen + 1.5 * H) };
   }
@@ -323,5 +326,5 @@
     return { level: st.usedSince ? Math.min(level, .3) : level, f, text, peakAt: st.feed.t + p * H, fedAt: st.feed.guess ? null : st.feed.t, low: st.usedSince };
   }
 
-  root.Engine = { H, DAY, DMI, at, ymd, fromYmd, outdoor, kitchenEst, kitchen, peak, pickRatio, rise, shift, bulkHours, dough, coldLag, starterPct, isEve, times, kitPeak: (s, r, T) => kit(s).peak(r, T), amounts, derive, usedBefore, target, bakeDays, nextDay, hyd, plan, activity };
+  root.Engine = { H, DAY, DMI, at, ymd, fromYmd, outdoor, kitchenEst, kitchen, peak, pickRatio, rise, shift, bulkHours, dough, chill, rest, coldLag, starterPct, isEve, times, kitPeak: (s, r, T) => kit(s).peak(r, T), amounts, derive, usedBefore, target, bakeDays, nextDay, hyd, plan, activity };
 })(typeof module === 'object' ? module.exports : window);
