@@ -8,7 +8,7 @@ const auth = B.initializeAuth(app, { persistence: [B.indexedDBLocalPersistence, 
 const fs = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) });
 if (globalThis.EMU) { B.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); F.connectFirestoreEmulator(fs, '127.0.0.1', 8080); }
 
-const KINDS = ['state', 'events', 'bakes', 'notes'], SLOTS = ['bake', 'bakeB', 'bakeC'], MONTH = 30 * 864e5, uid = () => me;
+const KINDS = ['state', 'events', 'bakes', 'notes', 'recipes'], SLOTS = ['bake', 'bakeB', 'bakeC'], MONTH = 30 * 864e5, uid = () => me;
 // The page belongs to the account it was opened with. If someone else logs in in another tab, it starts over and can never write in theirs
 let me = null;
 const ref = p => F.doc(fs, 'users', uid(), ...p.split('/')), col = c => F.collection(fs, 'users', uid(), c);
@@ -100,3 +100,20 @@ export async function read(sure) {
 }
 export async function write(list) { const L = list.flatMap(([p, v]) => plan(p, v)); for (let i = 0; i < L.length; i += 300) { const b = F.writeBatch(fs); for (const [r, d] of L.slice(i, i + 300)) b.set(r, d, { merge: true }); await within(b.commit()); } }
 export const putPhoto = async (id, b) => within(F.setDoc(ref('photos/' + id), { t: Date.now(), type: b.type, b: F.Bytes.fromUint8Array(new Uint8Array(await b.arrayBuffer())) }), 60000);
+
+// ---------- the community: copies of what someone chose to share, open to everyone who is logged in
+// feed = breads, cookbook = recipes, shots = their photos. A name starts with the owner's id, and firestore.rules lets nobody else write there. The rest of an account stays closed
+const own = id => `${uid()}_${id}`, sent = new Set();
+export const community = {
+  async post(kind, id, d, pics, old = []) {
+    const B = []; for (const p of pics) if (!sent.has(p)) { const b = await photos.get(p); if (!b) throw Error('no photo'); B.push([p, b.type, F.Bytes.fromUint8Array(new Uint8Array(await b.arrayBuffer()))]); }
+    for (const [p, type, b] of B) { sent.add(p); track(F.setDoc(F.doc(fs, 'shots', own(p)), { t: Date.now(), type, b })); } // photos first, so a post never points at one that isn't there
+    track(F.setDoc(F.doc(fs, kind, own(id)), { ...d, photos: pics.map(own) })); this.drop(old);
+  },
+  drop: L => { for (const p of L) { sent.delete(p); track(F.deleteDoc(F.doc(fs, 'shots', own(p)))); } },
+  remove(kind, id, pics) { track(F.deleteDoc(F.doc(fs, kind, own(id)))); this.drop(pics); },
+  watch: (kind, n, f, bad) => F.onSnapshot(F.query(F.collection(fs, kind), F.orderBy('t', 'desc'), F.limit(n)), { includeMetadataChanges: true }, q => f(q.docs.map(d => ({ ...d.data(), id: d.id, mine: d.id.startsWith(uid() + '_') ? d.id.slice(uid().length + 1) : null })), q.metadata.fromCache), bad),
+  shot: async id => { const r = F.doc(fs, 'shots', id); let d; try { d = await F.getDocFromCache(r); } catch { d = await F.getDoc(r); } return d.exists() ? new Blob([d.data().b.toUint8Array()], { type: d.data().type }) : null; },
+  // A new name also goes on what was shared before
+  async rename(name) { const I = F.documentId(); for (const k of ['feed', 'cookbook']) { const q = await F.getDocs(F.query(F.collection(fs, k), F.where(I, '>=', uid() + '_'), F.where(I, '<', uid() + '`'), F.limit(100))); for (const d of q.docs) track(F.setDoc(d.ref, { name }, { merge: true })); } },
+};

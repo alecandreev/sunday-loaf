@@ -1,17 +1,40 @@
 rules_version = '2';
-// Everyone can reach only what is under their own user id. Everything else is closed.
+// Everyone can reach only what is under their own user id, and the copies people chose to share (feed, cookbook, shots), which only their owner can change. Everything else is closed.
 service cloud.firestore {
   match /databases/{database}/documents {
     function mine(uid) { return request.auth != null && request.auth.uid == uid; }
     function text() { let d = request.resource.data; return d.keys().hasOnly(['t', 'j', 'w']) && d.keys().hasAll(['t', 'w']) && d.t is number && d.get('j', '') is string && d.get('j', '').size() < 100000 && d.w is map && d.w.size() < 200; }
     function photo() { let d = request.resource.data; return d.keys().hasOnly(['t', 'type', 'b']) && d.t is number && d.type in ['image/webp', 'image/jpeg', 'image/png'] && d.b is bytes && d.b.size() < 200000; }
+    function known() { return request.auth != null; }
+    function owner(id) { return known() && id.matches(request.auth.uid + '_[A-Za-z0-9_-]{1,60}'); }
+    function words(k, n) { return request.resource.data[k] is string && request.resource.data[k].size() <= n; }
+    function grams(k) { return request.resource.data[k] is number && request.resource.data[k] >= 0 && request.resource.data[k] <= 5000; }
+    function base() { let d = request.resource.data; return d.t is number && d.t < request.time.toMillis() + 3600000 && words('name', 60) && d.name.size() > 0 && d.photos is list && d.photos.size() <= 2; }
+    match /feed/{id} {
+      allow get: if known();
+      allow list: if known() && request.query.limit <= 200;
+      allow delete: if owner(id);
+      allow create, update: if owner(id) && request.resource.data.keys().hasOnly(['t', 'name', 'photos', 'flour', 'water', 'starter', 'salt', 'two', 'res', 'say']) && base() && request.resource.data.photos.size() > 0
+        && grams('flour') && grams('water') && grams('starter') && grams('salt') && request.resource.data.two is bool && words('res', 20) && words('say', 600);
+    }
+    match /cookbook/{id} {
+      allow get: if known();
+      allow list: if known() && request.query.limit <= 200;
+      allow delete: if owner(id);
+      allow create, update: if owner(id) && request.resource.data.keys().hasOnly(['t', 'name', 'photos', 'title', 'ing', 'how']) && base() && words('title', 80) && request.resource.data.title.size() > 0 && words('ing', 2000) && words('how', 6000);
+    }
+    match /shots/{id} {
+      allow get: if known();
+      allow delete: if owner(id);
+      allow create, update: if owner(id) && photo();
+    }
     match /users/{uid}/photos/{id} {
       allow read, delete: if mine(uid);
       allow create, update: if mine(uid) && photo();
     }
     match /users/{uid}/{kind}/{id} {
-      allow read, delete: if mine(uid) && kind in ['state', 'events', 'bakes', 'notes'];
-      allow create, update: if mine(uid) && kind in ['state', 'events', 'bakes', 'notes'] && text();
+      allow read, delete: if mine(uid) && kind in ['state', 'events', 'bakes', 'notes', 'recipes'];
+      allow create, update: if mine(uid) && kind in ['state', 'events', 'bakes', 'notes', 'recipes'] && text();
     }
   }
 }

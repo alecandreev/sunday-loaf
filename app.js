@@ -40,7 +40,7 @@ const opened = new Set(); // which foldable parts are open, kept while the page 
 const now = () => Date.now();
 // A deleted bread keeps its place in the storage, marked with `del`, and can be put back for 30 days
 const KEEP = 30 * DAY, setBreads = L => { L.sort((a, b) => b.t - a.t); BREADS = L.filter(b => !b.del); TRASH = L.filter(b => b.del); };
-const sweep = () => { for (const b of TRASH) if (now() - b.del > KEEP) { store.del('bakes/' + b.id); for (const p of photosOf(b)) pics?.del(p).catch(() => {}); } };
+const sweep = () => { for (const b of TRASH) if (now() - b.del > KEEP) { store.del('bakes/' + b.id); for (const p of photosOf(b)) pics?.del(p).catch(() => {}); } for (const r of RECS) if (r.del && now() - r.del > KEEP) { store.del('recipes/' + r.id); for (const p of photosOf(r)) pics?.del(p).catch(() => {}); } };
 
 // ---------- storage: the artifact's database, or this browser when opened as a plain file
 const chains = {};
@@ -62,7 +62,7 @@ function dbStore(db) {
   for (const k of SLOTS) db.doc('state/' + k).onSnapshot(x => { putBK(k, x.exists ? structuredClone(x.data()) : null); x.metadata.fromCache ? render() : seen(k); }, bad);
   db.collection('events').orderBy('t', 'desc').limit(120).onSnapshot(q => { EV = q.docs.map(d => ({ id: d.id, ...d.data() })); q.metadata.fromCache ? render() : seen('e'); }, bad);
   cloud = !!window.claude; const last = (c, n, f) => db.collection(c).orderBy('t', 'desc').limit(n).onSnapshot(q => { f(q.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => !x.test)); render(); }, () => {});
-  last('bakes', 120, setBreads); last('notes', 120, L => NOTES = L);
+  last('bakes', 120, setBreads); last('notes', 120, L => NOTES = L); if (who) last('recipes', 200, L => RECS = L);
   store = db.store || { set: (p, v) => queue(p, () => db.doc(p).set(v)), del: p => queue(p, () => db.doc(p).delete()) };
 }
 const saveS = o => { if (!ready) return; const was = S; S = { ...S, ...o }; store.set('state/settings', S, was); render(); };
@@ -398,7 +398,7 @@ function recipe() {
   extra += T1;
   const bell = !(ring && !S.rang && !IPHONE) ? '' : trial ? `<div class="set"><div><b>Lock the phone now</b><br><span class="soft small">It rings in a moment</span></div><button data-a="notrial">Cancel</button></div>` : `<div class="set"><div><b>Try the bell with the screen off</b><br><span class="soft small">Tap, then lock the phone. It rings after 20 seconds</span></div><button data-a="trial">Try it</button></div>`;
   extra += bell;
-  if (s.result) res += `<div class="pick">${Recipe.RESULTS.map(r => `<button data-a="res:${r[0]}" aria-pressed="${BK.res === r[0]}">${r[1]}</button>`).join('')}${cloud ? `<textarea id="say-${slot}" rows="1" maxlength="600" placeholder="Or in your own words" aria-label="Your bread in your own words">${esc(BK.say)}</textarea>` : ''}</div>${BK.res ? (r => r ? say('res-' + r[0], nextRise(r), r[4]) : '')(Recipe.RESULTS.find(r => r[0] === BK.res)) : ''}${pics ? `<div class="phrow">${picBox(BK, 'bake')}</div>` : ''}`;
+  if (s.result) res += `<div class="pick">${Recipe.RESULTS.map(r => `<button data-a="res:${r[0]}" aria-pressed="${BK.res === r[0]}">${r[1]}</button>`).join('')}${cloud ? `<textarea id="say-${slot}" rows="1" maxlength="600" placeholder="Or in your own words" aria-label="Your bread in your own words">${esc(BK.say)}</textarea>` : ''}</div>${BK.res ? (r => r ? say('res-' + r[0], nextRise(r), r[4]) : '')(Recipe.RESULTS.find(r => r[0] === BK.res)) : ''}${pics ? `<div class="phrow">${picBox(BK, 'bake')}</div>` : ''}${who && photosOf(BK).length ? `<div class="set"><div><b>Share in the Community</b></div><div class="seg" role="group" aria-label="Share in the Community">${[['no', 'No'], ['yes', 'Yes']].map(([k, t]) => `<button data-a="willshare:${k}" aria-pressed="${(k === 'yes') === !!BK.share}">${t}</button>`).join('')}</div></div>` : ''}`;
   const op = Recipe.options(s, BK), opts = op.length ? fold('odd', 'Not going to plan?', '', op.map(([k, t]) => `<button class="opt" data-a="odd:${k}">${t}</button>`).join('')) : '';
   const vid = s.vid ? `<a href="https://youtu.be/msqU-ylXWUs?t=${s.vid}">Watch how (${Math.floor(s.vid / 60)}:${String(s.vid % 60).padStart(2, '0')})</a>` : '';
   return sw + `<div class="hero with"><div class="in"><div class="top"><span>${stepNo(L, i)}</span>${noteBtn()}<span>${done[s.id] ? 'Done ' + hm(done[s.id]) : BK.loaves === 2 ? 'Two breads' : 'One bread'}</span></div><div class="say"><h1>${s.title}</h1>${s.time ? `<p>${s.time}</p>` : ''}</div>${bakeArt.html(s, BK, slot, risenPart(D))}<div class="wide"><div class="bar" aria-hidden="true">${L.map((x, j) => x.sleep ? '' : `${x.bake && j && !L[j - 1].bake ? '<span class="cut"></span>' : ''}<i data-i="${j}" class="${j === i ? 'c' : done[x.id] ? 'd' : ''}${x.bake ? ' b' : ''}"></i>`).join('')}</div></div></div></div>
@@ -491,8 +491,8 @@ function render() { E.fridge = S.fridge;
   const keep = hold();
   patch($('note'), note ? `<div class="in" style="padding-block:12px"><p class="warn">${esc(note)}</p></div>` : '');
   document.body.toggleAttribute('data-gate', !!gate);
-  if (gate) patch($('app'), gatePage()); else if (ready || EV.length) patch($('app'), tab === 'starter' ? starter() : recipe());
-  for (const t of ['starter', 'recipe']) tab === t ? $('tab-' + t).setAttribute('aria-current', 'page') : $('tab-' + t).removeAttribute('aria-current');
+  if (gate) patch($('app'), gatePage()); else if (ready || EV.length) patch($('app'), tab === 'starter' ? starter() : tab === 'community' ? community() : recipe());
+  for (const t of ['starter', 'recipe', 'community']) tab === t ? $('tab-' + t).setAttribute('aria-current', 'page') : $('tab-' + t).removeAttribute('aria-current');
   { const s = !gate && tab === 'recipe' && BK && !BK.cold ? (L => L[Math.min(BK.i, L.length - 1)])(Recipe.steps(BK, BK.a, E)) : null; document.documentElement.dataset.half = s?.sleep ? 'night' : s?.bake ? 'bake' : ''; } // baking day has its own colours
   keep(); window.jarPlay?.arm(); window.bakeArt?.arm();
   if (f?.isConnected && f.id === (id || '') && f.dataset?.a === act) return;
@@ -623,9 +623,9 @@ function picBox(b, at) {
   return PH.map(k => { const id = b[k], me = `${at}:${k}`; if (picBusy === me) return busy; if (!id) return k === free ? `<button type="button" class="addpic" data-a="pic:${me}"${off}>${CAM}${photosOf(b).length ? 'Add another photo' : 'Add a photo'}</button>` : '';
     return `<div class="set photo">${at === 'dlg' ? `<span class="thumb">${picImg(id)}</span>` : `<button type="button" class="thumb" data-a="see:${esc(id)}" aria-label="See the photo">${picImg(id)}</button>`}<div class="row"><button type="button" data-a="pic:${me}"${off}>Change</button><button type="button" data-a="nopic:${me}"${off}>Remove</button></div></div>`; }).join('');
 }
-function picShow() { render(); if (draft?.kind === 'bread' && $('ph')) { $('ph').innerHTML = picBox(draft, 'dlg'); $('dlg').querySelector('[type=submit]').disabled = !!picBusy?.startsWith('dlg'); } }
+function picShow() { render(); if (draft && $('ph')) { $('ph').innerHTML = picBox(draft, 'dlg'); if (draft.kind === 'share' && photosOf(draft).length) $('err').textContent = ''; $('dlg').querySelector('[type=submit]').disabled = !!picBusy?.startsWith('dlg'); } }
 // A photo nothing points at any more is deleted a little later, so Undo still has it
-const picDrop = id => id && setTimeout(() => { if (photosOf(draft).includes(id)) return picDrop(id); if (![...SLOTS.map(k => BKS[k]), ...BREADS, ...TRASH].some(x => photosOf(x).includes(id))) { const u = PURL[id]; delete PURL[id]; if (u) URL.revokeObjectURL(u); pics.del(id).catch(() => {}); } }, 20e3);
+const picDrop = id => id && setTimeout(() => { if (photosOf(draft).includes(id)) return picDrop(id); if (![...SLOTS.map(k => BKS[k]), ...BREADS, ...TRASH, ...RECS].some(x => photosOf(x).includes(id))) { const u = PURL[id]; delete PURL[id]; if (u) URL.revokeObjectURL(u); pics.del(id).catch(() => {}); } }, 20e3);
 const setPic = (k, f, id) => { BKS[k] = { ...BKS[k], [f]: id }; if (k === slot) BK = BKS[k]; store.set('state/' + k, BKS[k]); };
 const picIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true, id: 'pic' }); document.body.append(picIn);
 picIn.addEventListener('change', async () => {
@@ -650,7 +650,7 @@ const bin = () => { const L = TRASH.filter(b => now() - b.del < KEEP); return L.
 function breadLog() {
   const good = BREADS.filter(b => b.res === 'good').length, row = b => {
     const c = came(b), own = (b.say || '').trim(), sum = c ? SHORT[c[0]] : brief(b, own), full = [c && c[1], own && esc(own)].filter(Boolean).join('<br>');
-    return `<li class="${b.res === 'good' ? 'good' : ''}${photosOf(b).length && pics ? ' pic' : ''}"><time>${pday(b.t)}</time><div>${b.loaves === 2 ? '<p class="soft small">Two breads, each with</p>' : ''}<div class="used">${['flour', 'water', 'starter'].map(k => `<div><b>${each(b, k)} g</b><span>${k}</span></div>`).join('')}</div>${sum ? say('br-' + b.id, esc(sum), full) : ''}</div><button data-a="bread:${esc(b.id)}">Edit</button>${photosOf(b).length && pics ? `<span class="thumbs">${photosOf(b).map(id => `<button class="thumb" data-a="see:${esc(id)}" aria-label="See the photo">${picImg(id)}</button>`).join('')}</span>` : ''}</li>`; };
+    return `<li class="${b.res === 'good' ? 'good' : ''}${photosOf(b).length && pics ? ' pic' : ''}"><time>${pday(b.t)}</time><div>${b.loaves === 2 ? '<p class="soft small">Two breads, each with</p>' : ''}<div class="used">${['flour', 'water', 'starter'].map(k => `<div><b>${each(b, k)} g</b><span>${k}</span></div>`).join('')}</div>${sum ? say('br-' + b.id, esc(sum), full) : ''}${!who ? '' : b.shared ? `<button class="txt" data-a="unshare:${esc(b.id)}">Stop sharing</button>` : `<button style="justify-self:start" data-a="share:${esc(b.id)}">Share</button>`}</div><button data-a="bread:${esc(b.id)}">Edit</button>${photosOf(b).length && pics ? `<span class="thumbs">${photosOf(b).map(id => `<button class="thumb" data-a="see:${esc(id)}" aria-label="See the photo">${picImg(id)}</button>`).join('')}</span>` : ''}</li>`; };
   return fold('breads', 'Bread Results', BREADS.length ? `${BREADS.length} bake${BREADS.length > 1 ? 's' : ''}${good ? `, ${good} good` : ''}` : 'Nothing yet', (BREADS.length ? `<ul class="tl log breads">${BREADS.slice(0, allBreads ? 120 : 6).map(row).join('')}</ul>${BREADS.length > 6 && !allBreads ? '<button data-a="allbreads">Show older</button>' : ''}` : '<p class="soft">Every bread you finish in the recipe is saved here, with how it turned out and what you used.</p>') + bin());
 }
 function openBread(b) {
@@ -662,13 +662,14 @@ function openBread(b) {
   <div class="btns"><button class="go" type="submit" value="ok">Save</button><button type="button" class="bad" data-a="delbread">Delete</button><button type="button" data-a="close">Cancel</button></div></form>`;
   if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
 }
-const bare = ({ id, ...r }) => r, putBread = b => { setBreads([...BREADS, ...TRASH].filter(x => x.id !== b.id).concat(b)); store.set('bakes/' + b.id, bare(b)); render(); };
+const bare = ({ id, ...r }) => r, putBread = b => { const old = [...BREADS, ...TRASH].find(x => x.id === b.id); setBreads([...BREADS, ...TRASH].filter(x => x.id !== b.id).concat(b)); store.set('bakes/' + b.id, bare(b)); if (who) { if (b.shared && !b.del) postBread(b, old); else if (old?.shared && !old.del) dropPost('feed', b.id, [...photosOf(old), ...photosOf(b)]); } render(); };
 function saveBread(f) {
   const b = BREADS.find(x => x.id === draft.id); if (!b) return closeDlg(); const a = { ...b.a }, ph = Object.fromEntries(PH.filter(k => draft[k] || b[k]).map(k => [k, draft[k]]));
   for (const k of ['flour', 'water', 'starter']) { const g = Math.round(+f[k]); if (f[k] === '' || !(g > 0)) return $('err').textContent = 'Write how many grams of flour, water and starter.'; if (g !== each(b, k)) a[k] = g * half(b); }
   a.pct = Math.round(a.starter / a.flour * 1000) / 10; closeDlg();
   // The answer on the newest bread sets how long the next one rises, so a changed answer moves that too
   const n = { ...b, a, res: f.res || null, say: f.say.trim(), ...ph }, d = b.id === BREADS[0].id ? (came(n)?.[2] || 0) - (came(b)?.[2] || 0) : 0, was = S.adj || 0, adj = Math.max(-20, Math.min(20, was + d));
+  if (!photosOf(n).length) delete n.shared;
   putBread(n); for (const k of PH) if (n[k] !== b[k]) picDrop(b[k]); if (adj !== was) saveS({ adj });
   toast(adj === was ? 'Changed' : `Changed. The next bread rises ${adj > was ? 'longer' : 'shorter'}`, () => { putBread(b); if (adj !== was) saveS({ adj: was }); });
 }
@@ -694,7 +695,7 @@ $('dlg').addEventListener('submit', e => {
   e.preventDefault(); if (!draft) return;
   if (draft.kind === 'quit') { const P = photosOf(BK); closeDlg(); endBK(); P.forEach(picDrop); return render(); }
   if (draft.kind === 'account') return accountSend(Object.fromEntries(new FormData(e.target)));
-  if (draft.kind === 'bread') return saveBread(Object.fromEntries(new FormData(e.target)));
+  if (['bread', 'share', 'recipe'].includes(draft.kind)) return ({ bread: saveBread, share: sendShare, recipe: sendRec })[draft.kind](Object.fromEntries(new FormData(e.target)));
   const f = Object.fromEntries(new FormData(e.target)), old = draft.id && EV.find(x => x.id === draft.id), k = old ? old.kind : draft.kind, o = { kind: k };
   const t = f.t ? +new Date(f.t) : old ? old.t : now();
   if (!(t <= now() + 90e3)) return $('err').textContent = 'That time is in the future.';
@@ -730,7 +731,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const [a, k, v] = b.dataset.a.split(':');
   tap = b; setTimeout(() => tap = null);
   if (still) return e.preventDefault();
-  if (a === 'close') return closeDlg(); if (acc(a, k)) return; if (!ready || gate) return;
+  if (a === 'close') return closeDlg(); if (acc(a, k)) return; if (!ready || gate) return; if (commDo(a, k)) return;
   if (pend && a !== 'loc') settle();
   const L = BK && Recipe.steps(BK, BK.a, E);
   if (a === 'undo') { undo?.(); $('toast').innerHTML = ''; }
@@ -752,7 +753,7 @@ document.addEventListener('click', e => {
   if (a === 'note') return openNote();
   if (a === 'bread') openBread(BREADS.find(x => x.id === k));
   if (a === 'delbread') { const b = BREADS.find(x => x.id === draft.id); closeDlg(); if (b) { putBread({ ...b, del: now() }); toast('Deleted', () => putBread(b)); } }
-  if (a === 'unbin') { const b = TRASH.find(x => x.id === k); if (b) { const { del, ...r } = b; putBread(r); toast('Back in your Bread Results', () => putBread(b)); } }
+  if (a === 'unbin') { const b = TRASH.find(x => x.id === k); if (b) { const { del, shared, ...r } = b; putBread(r); toast('Back in your Bread Results', () => putBread(b)); } }
   if (a === 'allbreads') { allBreads = true; render(); }
   if (a === 'edit') open('edit', EV.find(x => x.id === k));
   if (a === 'del') { const o = EV.find(x => x.id === draft.id); closeDlg(); if (o) { drop(o.id); const { id, ...r } = o; toast('Deleted', () => { EV.push(o); store.set('events/' + id, r); render(); }); } }
@@ -819,8 +820,8 @@ document.addEventListener('click', e => {
   if (a === 'see') seePic(k);
   // Named after the bake, not at random: finished on two phones it is still one bread, and its starter is only logged once
   if (a === 'finish') {
-    clearTimeout(typing); const r = Recipe.RESULTS.find(r => r[0] === BK.res), said = ($('say-' + slot)?.value ?? BK.say ?? '').trim(), { timers, phone, i, on, logged, touched, hold: _h, nt, jr, sp, set, ...all } = BK;
-    store.set('bakes/b' + BK.t.toString(36), JSON.parse(JSON.stringify({ ...all, t: now(), started: BK.t, res: BK.res || null, adj: BK.adj || 0, shift: E.shift(BK.dough, BK.a.pct, BK.adj), wet: BK.recipe?.wet ?? S.wet ?? 0, flour: S.flour, say: said, next: (({ flour, water }) => ({ flour, water }))(nextA()) }))); if (r?.[2]) saveS({ adj: bend(r) }); endBK(); toast(said ? 'Enjoy the bread. A note will be ready for the next one' : 'Enjoy the bread'); go('starter'); }
+    clearTimeout(typing); const r = Recipe.RESULTS.find(r => r[0] === BK.res), said = ($('say-' + slot)?.value ?? BK.say ?? '').trim(), { timers, phone, i, on, logged, touched, hold: _h, nt, jr, sp, set, share, ...all } = BK, id = 'b' + BK.t.toString(36);
+    const bread = JSON.parse(JSON.stringify({ ...all, t: now(), started: BK.t, res: BK.res || null, adj: BK.adj || 0, shift: E.shift(BK.dough, BK.a.pct, BK.adj), wet: BK.recipe?.wet ?? S.wet ?? 0, flour: S.flour, say: said, next: (({ flour, water }) => ({ flour, water }))(nextA()) })); store.set('bakes/' + id, bread); if (share && who && photosOf(bread).length) shareBread({ id, ...bread }); if (r?.[2]) saveS({ adj: bend(r) }); endBK(); toast(said ? 'Enjoy the bread. A note will be ready for the next one' : 'Enjoy the bread'); go('starter'); }
 });
 // Earliest time the dough can have gone into the fridge: after the last thing done to it
 const D0 = () => Math.max(BK.mixAt || 0, ...Object.values(BK.done || {}), ...(BK.colds || []).map(c => c.end));
@@ -896,23 +897,97 @@ const endBK = () => { const k = slot; BKS[k] = null; picked = false; sel(); stor
 function begin() { const f = freeSlot(); if (!f) return toast('Bake or stop another bread first'); pick(f); const c = conf(), was = prior(), w = was && was.g / c.loaves; if (w >= (c.eve ? 20 : 40) && w <= 160) c.starter = w; saveB({ on: true, nt: 1, jr: 1, sp: 1, t: now(), i: 0, done: {}, timers: {}, loaves: S.loaves, spot: spot(), eve: c.eve, mode: S.mode || 'night', adj: S.adj || 0, dough: spot() === 'warm' ? 24 : c.kitchenT, dough0: spot() === 'warm' ? 24 : c.kitchenT, room: c.kitchenT, temps: [], a: E.amounts(c), res: null, logged: false, touched: false, extra: [], colds: [], cold: null, tin: false, over: false }); if (fresh()) { saveB({ set: { wet: S.wet || 0, fl: S.fl || 0 } }); saveS(FRESH); } }
 document.addEventListener('change', e => { if (e.target.id === 'bake' && e.target.value) { const v = e.target.value; e.target.blur(); if (v >= E.ymd(now())) saveS({ bakeDate: v, picked: now() }); render(); } });
 document.addEventListener('focusout', e => { if (e.target.id === 'bake') setTimeout(render, 0); });
-$('tab-starter').onclick = () => go('starter'); $('tab-recipe').onclick = () => go('recipe');
-const fromHash = () => { if (/^#(starter|recipe)$/.test(location.hash)) tab = location.hash.slice(1); };
+$('tab-starter').onclick = () => go('starter'); $('tab-recipe').onclick = () => go('recipe'); $('tab-community').onclick = () => go('community');
+const fromHash = () => { if (/^#(starter|recipe|community)$/.test(location.hash)) tab = location.hash.slice(1); };
 addEventListener('hashchange', () => { fromHash(); render(); });
 setInterval(() => { document.querySelectorAll('[data-end]').forEach(x => x.textContent = left(+x.dataset.end)); checkTimers(); }, 1000);
 setInterval(() => { if (!$('dlg').open) render(); }, 60e3);
 document.addEventListener('visibilitychange', () => { if (document.hidden) return settle(); if (!$('dlg').open) render(); checkTimers(); if (ready) sound(); awake(); });
 addEventListener('pagehide', settle);
 
+// ---------- the community, only with an account: breads day by day, and recipes. Nothing gets there by itself; what is shared is a copy (account.js, community)
+let comm = 'breads', RECS = [], turn = Promise.resolve(); const FEED = { feed: null, cookbook: null }, STEP = 30, LIMIT = { feed: STEP, cookbook: STEP }, ears = {};
+const KIND = () => comm === 'breads' ? 'feed' : 'cookbook', myName = () => (prof?.name || '').trim() || 'A baker';
+const inTurn = f => turn = turn.then(f).catch(e => { console.warn(e); toast('That was not shared. Check your connection and try again.'); return e; }); // one after the other, so a slow photo can't bring back what was just taken away
+const postBread = (b, old) => inTurn(() => C.community.post('feed', b.id, { t: b.t, name: myName(), flour: each(b, 'flour'), water: each(b, 'water'), starter: each(b, 'starter'), salt: each(b, 'salt'), two: b.loaves === 2, res: b.res || '', say: (b.say || '').trim().slice(0, 600) }, photosOf(b), photosOf(old).filter(p => !photosOf(b).includes(p))));
+const dropPost = (kind, id, P) => inTurn(() => C.community.remove(kind, id, [...new Set(P)]));
+// Shared only once the copy is on its way, so a bread never says it is shared when it isn't
+async function shareBread(b) { if (await postBread(b)) return; const x = BREADS.find(y => y.id === b.id) || b; putBread({ ...x, shared: now() }); toast('Shared in the Community'); }
+const noShare = ({ shared, ...b }) => b;
+const listen = () => { const k = KIND(); if (!who || !C || !ready || ears[k] === LIMIT[k]) return; ears[k + 'x']?.(); ears[k] = LIMIT[k];
+  ears[k + 'x'] = C.community.watch(k, LIMIT[k], (L, cached) => { if (cached && !L.length && !FEED[k]) return; FEED[k] = L; render(); }, () => { FEED[k] ||= 'lost'; render(); }); };
+const shotUrl = id => { const k = 's:' + id; if (PURL[k] === undefined) { PURL[k] = ''; C.community.shot(id).then(b => { if (b) { PURL[k] = URL.createObjectURL(b); render(); } }).catch(() => setTimeout(() => { delete PURL[k]; }, 15e3)); } return PURL[k]; };
+const shots = (p, what) => { const L = (p.photos || []).slice(0, 2); return L.length ? `<div class="shots" data-n="${L.length}">${L.map(id => { const u = shotUrl(id); return `<button type="button" data-a="shot:${esc(id)}" aria-label="See the photo">${u ? `<img src="${esc(u)}" alt="${esc(what)}">` : ''}</button>`; }).join('')}</div>` : ''; };
+const amounts = p => `<div class="used all4">${['flour', 'water', 'starter', 'salt'].filter(k => +p[k]).map(k => `<div><b>${Math.round(+p[k] || 0)} g</b><span>${k}</span></div>`).join('')}</div>`;
+function postOf(p) {
+  const c = came(p); return `<article class="post"><div class="who"><h3>${esc(p.name)}</h3>${p.mine ? `<button class="txt" data-a="unshare:${esc(p.mine)}">Stop sharing</button>` : ''}</div>${shots(p, `Bread by ${p.name}`)}${p.two ? '<p class="soft small">Two breads, each with</p>' : ''}${amounts(p)}${c || p.say ? `<p>${c ? `<b>${SHORT[c[0]]}</b>${p.say ? '<br>' : ''}` : ''}${p.say ? `<span class="lines">${esc(p.say)}</span>` : ''}</p>` : ''}</article>`;
+}
+function community() {
+  const head = `<div class="hero"><div class="in"><div class="wide"><h1>The Bread Community</h1><p>See what everyone is baking, and share your best recipes.</p></div></div></div>`;
+  if (!SITE_APP) return `${head}<section><div class="in"><p>The community is on the Sunday loaf website, where you bake with your own account.</p><a class="btn go" href="${SITE}" target="_blank" rel="noopener">Open the website</a></div></section>`;
+  if (!who) return `${head}<section><div class="in"><p>Create an account to join. Others only see what you choose to share.</p><div class="ways"><button class="go" data-a="acc:up">Create account</button><button data-a="acc:in">Log in</button></div></div></section>`;
+  listen(); const k = KIND(), L = FEED[k], wait = L === 'lost' ? 'Can’t reach the community right now. Reload the page to try again.' : !L ? (navigator.onLine ? 'Loading…' : 'You need a connection to see this the first time.') : '';
+  const tabs = `<div class="seg duo" role="group">${[['breads', 'Fresh breads'], ['recipes', 'Recipes']].map(([x, t]) => `<button data-a="comm:${x}" aria-pressed="${comm === x}">${t}</button>`).join('')}</div>`, more = Array.isArray(L) && L.length >= LIMIT[k] && LIMIT[k] < 200 ? '<button data-a="older">Show older</button>' : '';
+  let body = '';
+  if (k === 'feed') {
+    const b = BREADS.find(b => !b.shared && now() - b.t < 3 * DAY); let day = null;
+    body = (b ? `<div class="cue set"><div><b>Your bread from ${long(b.t)}</b></div><button data-a="share:${esc(b.id)}">Share</button></div>` : '')
+      + (wait ? `<p class="soft">${wait}</p>` : !L.length ? '<p class="soft">No breads yet. Yours can be the first.</p>' : L.map(p => { const d = dname(p.t), h = d === day ? '' : `<h2 class="day">${d}</h2>`; day = d; return h + postOf(p); }).join(''));
+  } else {
+    const gone = RECS.filter(r => r.del && now() - r.del < KEEP);
+    body = '<button class="go" data-a="newrec">Share a recipe</button>' + (wait ? `<p class="soft">${wait}</p>` : !L.length ? '<p class="soft">No recipes yet. Pancakes, crackers, your best loaf: anything goes.</p>'
+      : `<div class="recs">${L.map(p => { const u = p.photos?.[0] && shotUrl(p.photos[0]); return `<button data-a="rec:${esc(p.id)}">${p.photos?.length ? `<span class="thumb">${u ? `<img src="${esc(u)}" alt="">` : ''}</span>` : ''}<span><b>${esc(p.title)}</b><span class="soft small">${p.mine ? 'Yours' : `By ${esc(p.name)}`}</span></span></button>`; }).join('')}</div>`)
+      + (gone.length ? `<details class="bin" data-k="recbin" ${opened.has('recbin') ? 'open' : ''}><summary>Deleted recipes (${gone.length})</summary><p class="soft small">You can put a recipe back for 30 days.</p>${gone.map(r => `<div class="set"><div>${esc(r.title)}</div><button data-a="unrec:${esc(r.id)}">Put back</button></div>`).join('')}</details>` : '');
+  }
+  return `${head}<section><div class="in">${tabs}${body}${more}</div></section>`;
+}
+const show = html => { $('dlg').innerHTML = html; if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; $('dlgt').focus({ preventScroll: true }); };
+function openShare(b) {
+  if (!b) return; draft = { kind: 'share', id: b.id, photo: b.photo || null, photo2: b.photo2 || null };
+  show(`<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>Share your bread</h2><div id="ph">${picBox(b, 'dlg')}</div>${b.loaves === 2 ? '<p class="soft small">Two breads, each with</p>' : ''}${amounts({ flour: each(b, 'flour'), water: each(b, 'water'), starter: each(b, 'starter'), salt: each(b, 'salt') })}
+  <label>In your own words<textarea name="say" rows="2" maxlength="600">${esc(b.say)}</textarea></label><p class="soft small">Everyone with an account can see this and your name, ${esc(myName())}.</p><p id="err" class="small" style="color:var(--red)" role="alert"></p>
+  <div class="btns"><button class="go" type="submit" value="ok">Share</button><button type="button" data-a="close">Cancel</button></div></form>`);
+}
+function sendShare(f) {
+  const d = draft, b = BREADS.find(x => x.id === d.id); if (!b) return closeDlg(); if (!photosOf(d).length) return $('err').textContent = 'Add a photo first.';
+  const n = { ...b, say: f.say.trim(), ...Object.fromEntries(PH.filter(k => d[k] || b[k]).map(k => [k, d[k]])) }; closeDlg(); putBread(n); for (const k of PH) if (n[k] !== b[k]) picDrop(b[k]); shareBread(n);
+}
+// A recipe is kept in the account too, so it is never only in the community
+const DRAFT = () => 'sl-recipe-' + who.uid, putRec = (r, old) => { RECS = RECS.filter(x => x.id !== r.id).concat(r); store.set('recipes/' + r.id, bare(r)); if (r.del) dropPost('cookbook', r.id, photosOf(r)); else inTurn(() => C.community.post('cookbook', r.id, { t: r.t, name: myName(), title: r.title, ing: r.ing, how: r.how }, photosOf(r), photosOf(old).filter(p => !photosOf(r).includes(p)))); render(); };
+function openRec(p) { if (!p) return; show(`<form method="dialog"><div><h2 id="dlgt" tabindex="-1" autofocus>${esc(p.title)}</h2><p class="soft small">By ${esc(p.name)}, ${pday(p.t)}</p></div>${shots(p, p.title).replace(/<button type="button" data-a="shot:[^"]*" aria-label="See the photo">/g, '<span>').replace(/<\/button>/g, '</span>')}${p.ing ? `<h3>Ingredients</h3><p class="lines">${esc(p.ing)}</p>` : ''}${p.how ? `<h3>How to make it</h3><p class="lines">${esc(p.how)}</p>` : ''}<div class="btns"><button type="button" class="go" data-a="close">Close</button>${p.mine ? `<button type="button" data-a="editrec:${esc(p.mine)}">Edit</button><button type="button" class="bad" data-a="delrec:${esc(p.mine)}">Delete</button>` : ''}</div></form>`); }
+function recForm(r) {
+  let v = r; if (!r) try { v = JSON.parse(ls.get(DRAFT())); } catch {} v ||= {}; draft = { kind: 'recipe', id: r?.id, photo: r?.photo || null, photo2: r?.photo2 || null };
+  show(`<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>${r ? 'Edit your recipe' : 'Share a recipe'}</h2><label>What is it called?<input name="title" type="text" maxlength="80" value="${esc(v.title)}"></label><label>Ingredients<textarea name="ing" rows="4" maxlength="2000" placeholder="One on each line">${esc(v.ing)}</textarea></label><label>How to make it<textarea name="how" rows="5" maxlength="6000">${esc(v.how)}</textarea></label><div id="ph">${picBox(draft, 'dlg')}</div>
+  <p class="soft small">Everyone with an account can see this and your name, ${esc(myName())}.</p><p id="err" class="small" style="color:var(--red)" role="alert"></p><div class="btns"><button class="go" type="submit" value="ok">${r ? 'Save' : 'Share'}</button><button type="button" data-a="close">Cancel</button></div></form>`);
+}
+// What is typed is kept until it is shared, also if the page closes
+document.addEventListener('input', () => { if (draft?.kind === 'recipe' && !draft.id) ls.set(DRAFT(), JSON.stringify(Object.fromEntries(new FormData($('dlg').querySelector('form'))))); });
+function sendRec(f) {
+  const d = draft, old = d.id && RECS.find(x => x.id === d.id), title = f.title.trim(), ing = f.ing.trim(), how = f.how.trim();
+  if (!title) return $('err').textContent = 'Give it a name.'; if (!ing && !how) return $('err').textContent = 'Write the ingredients or how to make it.';
+  const r = { ...(old || { id: rid(), t: now() }), title, ing, how, ...Object.fromEntries(PH.filter(k => d[k] || old?.[k]).map(k => [k, d[k]])) }; closeDlg(); if (!old) ls.del(DRAFT()); putRec(r, old); for (const k of PH) if (old?.[k] && r[k] !== old[k]) picDrop(old[k]); toast(old ? 'Changed' : 'Your recipe is shared');
+}
+function commDo(a, k) {
+  if (a === 'comm') { comm = k; render(); return true; } if (a === 'shot') { const u = shotUrl(k); draft = null; if (u) show(`<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>Photo</h2><div class="big"><img src="${esc(u)}" alt=""></div><div class="btns"><button type="button" class="go" data-a="close">Close</button></div></form>`); return true; }
+  if (!who) return false; const r = RECS.find(x => x.id === k);
+  if (a === 'older') { LIMIT[KIND()] = Math.min(200, LIMIT[KIND()] + STEP); render(); }
+  else if (a === 'share') openShare(BREADS.find(b => b.id === k));
+  else if (a === 'unshare') { const b = BREADS.find(b => b.id === k), p = Array.isArray(FEED.feed) && FEED.feed.find(p => p.mine === k); if (b?.shared) { putBread(noShare(b)); toast('No longer shared', () => putBread(b)); } else if (p) dropPost('feed', k, p.photos.map(x => x.slice(who.uid.length + 1))); }
+  else if (a === 'willshare') { saveB({ share: k === 'yes' }); }
+  else if (a === 'newrec') recForm(); else if (a === 'rec') openRec(FEED.cookbook?.find(p => p.id === k)); else if (a === 'editrec') { if (r) recForm(r); }
+  else if (a === 'delrec') { closeDlg(); if (r) { putRec({ ...r, del: now() }, r); toast('Deleted', () => putRec(r)); } } else if (a === 'unrec') { if (r) { const { del, ...x } = r; putRec(x); toast('Your recipe is shared again'); } }
+  else return false; return true;
+}
+
 // ---------- account, only on the website: who you are, and everything saved online (account.js)
 // Without an account all of it is only in this browser. `gate` is a page shown instead of the app: welcome, ask, moving, stuck
 const SITE_APP = !window.claude, LOCAL = 'sunday-loaf', LEVELS = [['spontaneous', 'Spontaneous Baker'], ['enthusiast', 'Bread Enthusiast'], ['pro', 'Sourdough Pro']];
 let gate = null, C = null, who = null, prof = null, synced = true, moved = '', found = null, copy = null;
 const getC = async () => C ||= await import('./account.js');
-const PATH = /^(state|events|bakes|notes)\/[\w-]{1,60}$/, SLOT = SLOTS.map(k => 'state/' + k);
+const PATH = /^(state|events|bakes|notes|recipes)\/[\w-]{1,60}$/, SLOT = SLOTS.map(k => 'state/' + k);
 const localData = () => { try { const d = JSON.parse(ls.get(LOCAL)); return d && Object.keys(d).length ? d : null; } catch { return null; } };
 const count = (d, k) => Object.keys(d).filter(p => p.startsWith(k + '/') && !d[p]?.del).length, many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
-const inside = d => { const L = [count(d, 'bakes') && many(count(d, 'bakes'), 'bread', 'breads'), count(d, 'events') && many(count(d, 'events'), 'diary line', 'diary lines')].filter(Boolean); return L.join(' and ') || 'your settings'; };
+const inside = d => { const L = [count(d, 'bakes') && many(count(d, 'bakes'), 'bread', 'breads'), count(d, 'recipes') && many(count(d, 'recipes'), 'recipe', 'recipes'), count(d, 'events') && many(count(d, 'events'), 'diary line', 'diary lines')].filter(Boolean); return L.join(', ').replace(/, (?=[^,]*$)/, ' and ') || 'your settings'; };
 const gatePage = () => ({
   welcome: `<div class="hero"><div class="in"><div class="wide"><h1>Welcome to Sunday&nbsp;loaf</h1><p>Look after your sourdough starter and bake bread, one step at a time.</p></div></div></div>
     <section><div class="in"><p>With an account, your starter, breads and photos are saved online. You still have them if you change phone or clear your browser.</p><div class="ways"><button class="go" data-a="acc:up">Create account</button><button data-a="acc:in">Log in</button></div>
@@ -940,7 +1015,7 @@ function openAccount(mode, email = '') {
   ${mode === 'up' || mode === 'me' ? field('name', 'Name', 'text', 'name', mode === 'me' ? prof?.name : '') + level() : ''}
   ${mode === 'me' ? '' : field('email', 'Email', 'email', mode === 'up' ? 'email' : 'username', email)}
   ${mode === 'up' ? field('pw', 'Password', 'password', 'new-password', '', '<span class="soft small">At least 8 characters</span>') + field('pw2', 'Password again', 'password', 'new-password') : mode === 'in' ? field('pw', 'Password', 'password', 'current-password') : ''}
-  ${mode === 'up' ? '<p class="soft small">Your name, email, breads and photos are saved with Google Firebase. Other bakers can’t see them. The person who runs the app can.</p>' : ''}
+  ${mode === 'up' ? '<p class="soft small">Your name, email, breads and photos are saved with Google Firebase. Other bakers only see your name and what you choose to share. The person who runs the app can see all of it.</p>' : ''}
   <p id="err" class="small" style="color:var(--red)" role="alert"></p><div class="btns"><button class="go" type="submit" value="ok">${T[1]}</button><button type="button" data-a="close">Cancel</button></div>
   ${mode === 'in' ? '<div class="row" style="justify-content:space-between"><button type="button" class="txt" data-a="acc:forgot">Forgot password?</button><button type="button" class="txt" data-a="acc:up">Create account</button></div>' : mode === 'up' ? '<button type="button" class="txt" data-a="acc:in">I already have an account</button>' : ''}</form>`;
   if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; $('dlgt').focus({ preventScroll: true });
@@ -950,7 +1025,7 @@ async function accountSend(f) {
   if (d.busy) return; no('');
   if ((m === 'up' || m === 'me') && !name) return no('Write your name.');
   if ((m === 'up' || m === 'me') && !f.level) return no('Choose what kind of baker you are.');
-  if (m === 'me') { prof = { ...prof, name, level: f.level }; store.set('state/profile', prof); closeDlg(); toast('Changed'); return render(); }
+  if (m === 'me') { const other = name !== prof?.name; prof = { ...prof, name, level: f.level }; store.set('state/profile', prof); if (other) C.community.rename(name).catch(() => {}); closeDlg(); toast('Changed'); return render(); }
   if (!/^\S+@\S+\.\S+$/.test(email)) return no(email ? WHY['auth/invalid-email'] : 'Write your email.');
   if (m !== 'forgot' && !f.pw) return no('Write your password.');
   if (m === 'up' && f.pw.length < 8) return no('The password needs at least 8 characters.');
@@ -1035,7 +1110,7 @@ copyIn.addEventListener('change', async () => {
 async function putBack() {
   const x = copy?.x; closeDlg(); if (!x) return; toast('Putting it back…');
   try { const P = []; for (const id of photoIds(x.docs)) if (/^data:image\/(webp|jpeg|png);base64,/.test(x.photos?.[id])) P.push([id, await (await fetch(x.photos[id])).blob()]);
-    const r = await merge(vault, x.docs, P, false); toast(r.put ? 'Your copy is back' : 'You already had all of it'); }
+    const docs = Object.fromEntries(Object.entries(x.docs).map(([p, v]) => [p, v?.shared ? noShare(v) : v])), r = await merge(vault, docs, P, false); toast(r.put ? 'Your copy is back' : 'You already had all of it'); }
   catch { toast('Not all of it was put back. Check your connection and try again.'); }
 }
 function acc(a, k) {
