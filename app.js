@@ -2,7 +2,7 @@
 const E = Engine, { H, DAY } = E, $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const DEF = { loaves: 1, stay: 'counter', morning: 8, evening: 21, flour: 'mid', spot: 'warm', adj: 0, every: 'day', mixEve: 21 };
-let S = { ...DEF }, EV = [], BK = null, tab = 'starter', ready = false, store = null, note = '', undo = null, showAll = false, draft = null;
+let S = { ...DEF }, EV = [], BK = null, tab = 'starter', ready = false, store = null, note = '', undo = null, showAll = false, allBreads = false, draft = null;
 // Two doughs can overlap: yesterday's is baked while today's is mixed. BK is the one on screen.
 // A loaf with `hold` is only waiting in the fridge: it is never on screen as a recipe before "Bake it" is tapped.
 const SLOTS = ['bake', 'bakeB', 'bakeC'], BKS = { bake: null, bakeB: null, bakeC: null }; let slot = 'bake', picked = false;
@@ -35,6 +35,7 @@ const pick = k => { slot = k; picked = true; BK = BKS[k]; };
 const freeSlot = () => SLOTS.find(k => !BKS[k]);
 const otherUsed = () => SLOTS.filter(k => k !== slot && BKS[k]).map(k => BKS[k].usedId);
 const prior = () => E.usedBefore(EV, now(), otherUsed());
+let BREADS = [], NOTES = [], cloud = false; // finished breads and Claude's notes on them, newest first
 const opened = new Set(); // which foldable parts are open, kept while the page redraws
 const now = () => Date.now();
 
@@ -44,7 +45,7 @@ const queue = (p, fn) => chains[p] = (chains[p] || Promise.resolve()).then(fn).c
 function localStore() {
   const k = 'sunday-loaf'; let d = {}; try { d = JSON.parse(localStorage.getItem(k)) || {}; } catch {}
   const push = () => { try { localStorage.setItem(k, JSON.stringify(d)); note = ''; } catch { note = 'This browser doesn’t let the app save. Turn off private browsing and try again.'; } load(d); };
-  const load = d => { S = { ...DEF, ...d['state/settings'] }; for (const k of SLOTS) putBK(k, d['state/' + k]); EV = Object.keys(d).filter(p => p.startsWith('events/')).map(p => ({ id: p.slice(7), ...d[p] })); ready = true; render(); };
+  const load = d => { S = { ...DEF, ...d['state/settings'] }; for (const k of SLOTS) putBK(k, d['state/' + k]); EV = Object.keys(d).filter(p => p.startsWith('events/')).map(p => ({ id: p.slice(7), ...d[p] })); BREADS = Object.keys(d).filter(p => p.startsWith('bakes/')).map(p => ({ id: p.slice(6), ...d[p] })).sort((a, b) => b.t - a.t); ready = true; render(); };
   store = { set: (p, v) => { d[p] = v; push(); }, del: p => { delete d[p]; push(); } }; load(d);
   addEventListener('storage', e => { if (e.key !== k) return; try { d = JSON.parse(e.newValue) || {}; } catch { d = {}; } load(d); }); // changed in another tab
 }
@@ -56,7 +57,7 @@ function dbStore(db) {
   for (const k of SLOTS) db.doc('state/' + k).onSnapshot(x => { putBK(k, x.exists ? structuredClone(x.data()) : null); x.metadata.fromCache ? render() : seen(k); }, bad);
   db.collection('events').orderBy('t', 'desc').limit(120).onSnapshot(q => { EV = q.docs.map(d => ({ id: d.id, ...d.data() })); q.metadata.fromCache ? render() : seen('e'); }, bad);
   cloud = true; const last = (c, n, f) => db.collection(c).orderBy('t', 'desc').limit(n).onSnapshot(q => { f(q.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => !x.test)); render(); }, () => {});
-  last('bakes', 6, L => BREADS = L); last('notes', 6, L => NOTES = L);
+  last('bakes', 120, L => BREADS = L); last('notes', 6, L => NOTES = L);
   store = { set: (p, v) => queue(p, () => db.doc(p).set(v)), del: p => queue(p, () => db.doc(p).delete()) };
 }
 const saveS = o => { if (!ready) return; S = { ...S, ...o }; store.set('state/settings', S); render(); };
@@ -271,6 +272,7 @@ function starterPage() {
    <div class="set"><div><b>Feed it at</b><br><span class="soft small">${S.stay === 'fridge' ? 'When it comes out of the fridge' : 'Once a day'}</span></div>${stepper('feed', clock(S.feed ?? 8))}</div>`)}</div>
    ${IPHONE ? box(group('Timer', `<div class="set"><div><b>Start timer in</b><br><span class="soft small">${S.clock === true ? 'Your iPhone rings. <button class="txt" style="min-height:0;padding:0" data-a="ring:again">Set up again</button>' : S.clock === 'app' ? 'It won’t ring if you watch a video' : 'You choose the first time'}</span></div><div class="seg" role="group">${[['phone', 'App + iPhone', true], ['app', 'App only', 'app']].map(([k, t, v]) => `<button data-a="ring:${k}" aria-pressed="${S.clock === v}">${t}</button>`).join('')}</div></div>`)) : ''}`)}
   ${fold('log', 'Diary', evs[0] ? `${evs.length > 1 ? 'What you have done, newest first' : EVT(evs[0])}` : 'Nothing yet', (evs.length ? `<ul class="tl log">${evs.slice(0, showAll ? 120 : 6).map(e => `<li><time>${dname(e.t)}<br><span class="soft small">${hm(e.t)}</span></time><div>${EVT(e)}</div><button data-a="edit:${esc(e.id)}">Edit</button></li>`).join('')}</ul>${evs.length > 6 && !showAll ? '<button data-a="all">Show older</button>' : ''}` : '<p class="soft">It fills in by itself as you feed the starter and follow the recipe.</p>') + (p.st.loc ? '<p class="soft small">The recipe adds the starter it uses. Took some for pancakes or a friend? <button class="txt" style="min-height:0;padding:0" data-a="dlg:used">Add it here</button></p>' : ''))}
+  ${breadLog()}
   </div></section>`;
 }
 // The only time you choose is when the dough is mixed. The engine works out the feed before it (engine.js, times)
@@ -312,7 +314,6 @@ const table = a => `<div class="grams">${[[a.flour, 'flour'], [a.water, 'water']
 const bend = r => Math.max(-20, Math.min(20, (S.adj || 0) + r[2]));
 const nextRise = r => { if (!r[2]) return r[3]; return bend(r) === (S.adj || 0) ? 'The next bread gets the same time, it can’t go further' : `The next bread rises ${Recipe.span(E.shift(BK.dough, BK.a.pct, 10))} ${r[2] > 0 ? 'longer' : 'shorter'}`; };
 // Claude reads what was written about the last bread and answers in notes/<bake>. The answer belongs to the bake after it
-let BREADS = [], NOTES = [], cloud = false;
 const memo = () => { const b = BREADS[0], n = b && NOTES.find(n => n.id === b.id); return n?.text ? n : null; };
 const noteBtn = () => { const n = memo(); return n ? `<button class="note" data-a="note"${S.read === n.id ? '' : ' data-new'}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 10h10M7 14h6"/></svg>Note</button>` : ''; };
 function openNote() {
@@ -556,6 +557,33 @@ async function awake() {
 }
 // ---------- dialogs
 const dt = t => E.ymd(t) + 'T' + hm(t);
+// Bread Results: every finished bread with how it came out and what went in, in grams per bread. A dough shared by two breads is saved whole
+const half = b => b.loaves === 2 || b.split || b.kept ? 2 : 1, each = (b, k) => Math.round((b.a?.[k] || 0) / half(b)), came = b => Recipe.RESULTS.find(r => r[0] === b.res);
+function breadLog() {
+  const good = BREADS.filter(b => b.res === 'good').length, row = b => {
+    const c = came(b), say = (b.say || '').trim();
+    return `<li${b.res === 'good' ? ' class="good"' : ''}><time>${pday(b.t)}</time><div>${c ? `<b>${c[1]}</b>` : say ? '' : '<span class="soft">No result yet</span>'}${say ? `<p>${esc(say)}</p>` : ''}<p class="soft small">${b.loaves === 2 ? 'Two breads, each with ' : ''}${['flour', 'water', 'starter'].map(k => `${each(b, k)} g ${k}`.replace(/ /g, '\u00a0')).join(', ')}</p></div><button data-a="bread:${esc(b.id)}">Edit</button></li>`; };
+  return fold('breads', 'Bread Results', BREADS.length ? `${BREADS.length} bake${BREADS.length > 1 ? 's' : ''}${good ? `, ${good} with even holes and good height` : ''}` : 'Nothing yet', BREADS.length ? `<ul class="tl log breads">${BREADS.slice(0, allBreads ? 120 : 6).map(row).join('')}</ul>${BREADS.length > 6 && !allBreads ? '<button data-a="allbreads">Show older</button>' : ''}` : '<p class="soft">Every bread you finish in the recipe is saved here, with how it turned out and what you used.</p>');
+}
+function openBread(b) {
+  if (!b) return; draft = { kind: 'bread', id: b.id }; const two = half(b) === 2, num = (k, l) => `<label>${l} (g)<input name="${k}" type="number" inputmode="numeric" min="0" max="2000" step="1" value="${each(b, k)}"></label>`;
+  $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>Bread from ${pday(b.t)}</h2>
+  <label>How it turned out<select name="res"><option value="">Not chosen</option>${Recipe.RESULTS.map(r => `<option value="${r[0]}"${b.res === r[0] ? ' selected' : ''}>${r[1]}</option>`).join('')}</select></label>
+  <label>In your own words<textarea name="say" rows="2" maxlength="600">${esc(b.say)}</textarea></label>
+  <div class="three">${num('flour', 'Flour')}${num('water', 'Water')}${num('starter', 'Starter')}</div>${two ? '<p class="soft small">Grams for one bread.</p>' : ''}<p id="err" class="small" style="color:var(--red)" role="alert"></p>
+  <div class="btns"><button class="go" type="submit" value="ok">Save</button><button type="button" class="bad" data-a="delbread">Delete</button><button type="button" data-a="close">Cancel</button></div></form>`;
+  if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
+}
+const bare = ({ id, ...r }) => r, putBread = b => { BREADS = [...BREADS.filter(x => x.id !== b.id), b].sort((x, y) => y.t - x.t); store.set('bakes/' + b.id, bare(b)); render(); };
+function saveBread(f) {
+  const b = BREADS.find(x => x.id === draft.id); if (!b) return closeDlg(); const a = { ...b.a };
+  for (const k of ['flour', 'water', 'starter']) { const g = Math.round(+f[k]); if (f[k] === '' || !(g > 0)) return $('err').textContent = 'Write how many grams of flour, water and starter.'; if (g !== each(b, k)) a[k] = g * half(b); }
+  a.pct = Math.round(a.starter / a.flour * 1000) / 10; closeDlg();
+  // The answer on the newest bread sets how long the next one rises, so a changed answer moves that too
+  const n = { ...b, a, res: f.res || null, say: f.say.trim() }, d = b.id === BREADS[0].id ? (came(n)?.[2] || 0) - (came(b)?.[2] || 0) : 0, was = S.adj || 0, adj = Math.max(-20, Math.min(20, was + d));
+  putBread(n); if (adj !== was) saveS({ adj });
+  toast(adj === was ? 'Changed' : `Changed. The next bread rises ${adj > was ? 'longer' : 'shorter'}`, () => { putBread(b); if (adj !== was) saveS({ adj: was }); });
+}
 function open(kind, ev, vals) {
   const p = E.plan(EV, S, now()), x = p.steps[0], sug = ev || (p.short != null && x?.now ? { kept: Math.round(p.short), flour: topUp(p), water: wet(topUp(p)) } : x?.seed ? { kept: p.st.jar >= 5 && p.st.jar < x.seed ? Math.round(p.st.jar) : x.seed, flour: x.add, water: x.water } : { kept: 25, flour: 25, water: wet(25) });
   const k = ev ? ev.kind : kind, v = vals || {}, val = (n, d) => esc(v[n] ?? d ?? '');
@@ -577,6 +605,7 @@ $('dlg').addEventListener('cancel', () => draft = null);
 $('dlg').addEventListener('submit', e => {
   e.preventDefault(); if (!draft) return;
   if (draft.kind === 'quit') { closeDlg(); endBK(); return render(); }
+  if (draft.kind === 'bread') return saveBread(Object.fromEntries(new FormData(e.target)));
   const f = Object.fromEntries(new FormData(e.target)), old = draft.id && EV.find(x => x.id === draft.id), k = old ? old.kind : draft.kind, o = { kind: k };
   const t = f.t ? +new Date(f.t) : old ? old.t : now();
   if (!(t <= now() + 90e3)) return $('err').textContent = 'That time is in the future.';
@@ -632,6 +661,9 @@ document.addEventListener('click', e => {
   if (a === 'od') { const o = odMove(k, +v); if (o) { Object.assign(od, o); const [f] = odSteps(odPlan()); if (f && f.t > od.feed + H / 4) od.feed = near(f.t); } return drawOnce(); }
   if (a === 'odsave' || a === 'odusual') { const was = S.once || null; closeDlg(); saveS({ once: a === 'odusual' ? null : { day: od.day, feed: od.feed, mix: od.mix } }); toast(a === 'odusual' ? 'Back to the usual times' : 'New times for this bread', () => saveS({ once: was })); }
   if (a === 'note') return openNote();
+  if (a === 'bread') openBread(BREADS.find(x => x.id === k));
+  if (a === 'delbread') { const b = BREADS.find(x => x.id === draft.id); closeDlg(); if (b) { BREADS = BREADS.filter(x => x !== b); store.del('bakes/' + b.id); render(); toast('Deleted', () => putBread(b)); } }
+  if (a === 'allbreads') { allBreads = true; render(); }
   if (a === 'edit') open('edit', EV.find(x => x.id === k));
   if (a === 'del') { const o = EV.find(x => x.id === draft.id); closeDlg(); if (o) { drop(o.id); const { id, ...r } = o; toast('Deleted', () => { EV.push(o); store.set('events/' + id, r); render(); }); } }
   if (a === 'loc') place(k);
