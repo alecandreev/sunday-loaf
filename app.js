@@ -991,7 +991,7 @@ const inside = d => { const L = [count(d, 'bakes') && many(count(d, 'bakes'), 'b
 const gatePage = () => ({
   welcome: `<div class="hero"><div class="in"><div class="wide"><h1>Welcome to Sunday&nbsp;loaf</h1><p>Look after your sourdough starter and bake bread, one step at a time.</p></div></div></div>
     <section><div class="in"><p>With an account, your starter, breads and photos are saved online. You still have them if you change phone or clear your browser.</p><div class="ways"><button class="go" data-a="acc:up">Create account</button><button data-a="acc:in">Log in</button></div>
-    <button class="quiet" data-a="solo">Use it without an account</button><p class="soft small" style="text-align:center;margin-top:-10px">Then it’s only saved in this browser.</p></div></section>`,
+    ${navigator.standalone ? '<p class="soft small">Already logged in in Safari? Log in here too, just once. The app on your Home Screen keeps its own login.</p>' : ''}<button class="quiet" data-a="solo">Use it without an account</button><p class="soft small" style="text-align:center;margin-top:-10px">Then it’s only saved in this browser.</p></div></section>`,
   ask: `<div class="hero"><div class="in"><div class="wide"><h1>Add what’s in this browser?</h1><p>There ${/^1 /.test(found || '') && !/ and /.test(found) ? 'is' : 'are'} ${esc(found)} here from before you logged in.</p></div></div></div>
     <section><div class="in"><div class="ways"><button class="go" data-a="move">Add it</button><button data-a="leave">Not now</button></div><p class="soft small">Say “Not now” if it belongs to someone else. It stays in this browser.</p></div></section>`,
   moving: `<div class="hero"><div class="in"><div class="wide"><h1>Saving your breads online</h1><p>Keep this page open. ${esc(moved)}</p></div></div></div>`,
@@ -1076,8 +1076,13 @@ function openCloud() {
 }
 async function siteBoot() {
   navigator.storage?.persist?.().catch(() => {});
-  if (!ls.get('sl-user')) { if (!localData() && !ls.get('sl-solo')) gate = 'welcome'; return localStore(); }
-  try { await getC(); who = await C.user(); } catch { note = 'Can’t reach your account. Your breads are safe. Check your connection and reload the page.'; $('app').innerHTML = ''; return render(); }
+  // sl-phone: someone has been logged in here. Then Firebase is asked, so a login that was missed once is found again
+  const out = () => { if (!localData() && !ls.get('sl-solo')) gate = 'welcome'; return localStore(); }, was = ls.get('sl-user');
+  if (!was && !ls.get('sl-phone')) return out();
+  try { await getC(); who = await C.user(); } catch { if (!was) return out(); note = 'Can’t reach your account. Your breads are safe. Check your connection and reload the page.'; $('app').innerHTML = ''; return render(); }
+  if (!who && !was) return out();
+  if (!who && !ls.get('sl-again')) { ls.set('sl-again', 1); return location.reload(); } // the phone's storage can be slow to wake up: look twice before asking for the password
+  ls.del('sl-again'); if (who) ls.set('sl-user', who.uid);
   if (!who) { ls.del('sl-user'); if (!localData()) gate = 'welcome'; localStore(); return toast('You’re logged out. Log in again.'); }
   C.onOut(() => { if (!leaving) location.reload(); });
   const d = localData(); if (!d) { ls.del('sl-new'); return openCloud(); }
