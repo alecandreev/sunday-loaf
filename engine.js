@@ -128,7 +128,7 @@
     const w = water * loaves, f = F * loaves, s = st * loaves;
     const cp = .42 * f + (hy < 1 ? .61 : .7) * s;
     let tw = (24 * (w + cp) - kitchenT * cp) / w; if (tw > 24) tw += 1;
-    return { pct, ...(hy < 1 ? { stiff: true } : {}), flour: f, water: w, hold: Math.round(w * .1 / 5) * 5, salt: 8 * loaves, starter: s, waterT: Math.round(Math.max(5, Math.min(38, tw))) };
+    return { pct, ...(hy < 1 ? { stiff: true } : {}), flour: f, water: w, hold: Math.round(w * .1 / 5) * 5, salt: Math.round(F * .02) * loaves, starter: s, waterT: Math.round(Math.max(5, Math.min(38, tw))) };
   }
 
   function derive(events, now) {
