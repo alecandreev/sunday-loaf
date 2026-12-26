@@ -35,18 +35,23 @@ const pick = k => { slot = k; picked = true; BK = BKS[k]; };
 const freeSlot = () => SLOTS.find(k => !BKS[k]);
 const otherUsed = () => SLOTS.filter(k => k !== slot && BKS[k]).map(k => BKS[k].usedId);
 const prior = () => E.usedBefore(EV, now(), otherUsed());
-let BREADS = [], NOTES = [], cloud = false; // finished breads and Claude's notes on them, newest first
+let BREADS = [], TRASH = [], NOTES = [], cloud = false; // finished breads and Claude's notes on them, newest first
 const opened = new Set(); // which foldable parts are open, kept while the page redraws
 const now = () => Date.now();
+// A deleted bread keeps its place in the storage, marked with `del`, and can be put back for 30 days
+const KEEP = 30 * DAY, setBreads = L => { L.sort((a, b) => b.t - a.t); BREADS = L.filter(b => !b.del); TRASH = L.filter(b => b.del); };
+const sweep = () => { for (const b of TRASH) if (now() - b.del > KEEP) { store.del('bakes/' + b.id); if (b.photo) pics?.del(b.photo).catch(() => {}); } };
 
 // ---------- storage: the artifact's database, or this browser when opened as a plain file
 const chains = {};
 const queue = (p, fn) => chains[p] = (chains[p] || Promise.resolve()).then(fn).catch(e => { note = e?.code === 'quota_exceeded' ? 'Storage is full, so that was not saved.' : 'That was not saved. Check your connection and try again.'; render(); });
+const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } }, del: k => { try { localStorage.removeItem(k); } catch {} } };
+let vault = null; // reads and writes everything at once, for copies
 function localStore() {
-  const k = 'sunday-loaf'; let d = {}; try { d = JSON.parse(localStorage.getItem(k)) || {}; } catch {}
+  const k = 'sunday-loaf'; let d = {}; const raw = ls.get(k); try { d = JSON.parse(raw) || {}; } catch { if (raw) ls.set(k + '-unread-' + now(), raw); } // never write over something that can’t be read
   const push = () => { try { localStorage.setItem(k, JSON.stringify(d)); note = ''; } catch { note = 'This browser doesn’t let the app save. Turn off private browsing and try again.'; } load(d); };
-  const load = d => { S = { ...DEF, ...d['state/settings'] }; for (const k of SLOTS) putBK(k, d['state/' + k]); EV = Object.keys(d).filter(p => p.startsWith('events/')).map(p => ({ id: p.slice(7), ...d[p] })); BREADS = Object.keys(d).filter(p => p.startsWith('bakes/')).map(p => ({ id: p.slice(6), ...d[p] })).sort((a, b) => b.t - a.t); ready = true; render(); };
-  store = { set: (p, v) => { d[p] = v; push(); }, del: p => { delete d[p]; push(); } }; load(d);
+  const load = d => { S = { ...DEF, ...d['state/settings'] }; for (const k of SLOTS) putBK(k, d['state/' + k]); EV = Object.keys(d).filter(p => p.startsWith('events/')).map(p => ({ id: p.slice(7), ...d[p] })); setBreads(Object.keys(d).filter(p => p.startsWith('bakes/')).map(p => ({ id: p.slice(6), ...d[p] }))); ready = true; render(); };
+  store = { set: (p, v) => { d[p] = v; push(); }, del: p => { delete d[p]; push(); } }; vault = { read: async () => ({ ...d }), write: async L => { for (const [p, v] of L) d[p] = v; push(); if (note) throw Error('full'); }, putPhoto: (id, b) => picSrc.put(b, id) }; load(d);
   addEventListener('storage', e => { if (e.key !== k) return; try { d = JSON.parse(e.newValue) || {}; } catch { d = {}; } load(d); }); // changed in another tab
 }
 function dbStore(db) {
@@ -56,9 +61,9 @@ function dbStore(db) {
   db.doc('state/settings').onSnapshot(x => { if (x.exists) S = { ...DEF, ...x.data() }; if (!x.metadata.fromCache || x.exists) (x.metadata.fromCache ? render() : seen('s')); }, bad);
   for (const k of SLOTS) db.doc('state/' + k).onSnapshot(x => { putBK(k, x.exists ? structuredClone(x.data()) : null); x.metadata.fromCache ? render() : seen(k); }, bad);
   db.collection('events').orderBy('t', 'desc').limit(120).onSnapshot(q => { EV = q.docs.map(d => ({ id: d.id, ...d.data() })); q.metadata.fromCache ? render() : seen('e'); }, bad);
-  cloud = true; const last = (c, n, f) => db.collection(c).orderBy('t', 'desc').limit(n).onSnapshot(q => { f(q.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => !x.test)); render(); }, () => {});
-  last('bakes', 120, L => BREADS = L); last('notes', 120, L => NOTES = L);
-  store = { set: (p, v) => queue(p, () => db.doc(p).set(v)), del: p => queue(p, () => db.doc(p).delete()) };
+  cloud = !!window.claude; const last = (c, n, f) => db.collection(c).orderBy('t', 'desc').limit(n).onSnapshot(q => { f(q.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => !x.test)); render(); }, () => {});
+  last('bakes', 120, setBreads); last('notes', 120, L => NOTES = L);
+  store = db.store || { set: (p, v) => queue(p, () => db.doc(p).set(v)), del: p => queue(p, () => db.doc(p).delete()) };
 }
 const saveS = o => { if (!ready) return; S = { ...S, ...o }; store.set('state/settings', S); render(); };
 const fold = (id, title, hint, body) => `<details data-k="${id}" ${opened.has(id) ? 'open' : ''}><summary><b>${title}</b>${hint ? `<span class="soft small">${hint}</span>` : ''}</summary><div class="body">${body}</div></details>`;
@@ -263,7 +268,7 @@ function starterPage() {
   const row = (x, only) => `<li class="${x.kind === 'bake' ? 'bread' : ''}"><time>${only === true ? (x.kind === 'bake' ? bakeTime(x) : hm(near(x.t))) : `${dname(near(x.t))}<br><span class="soft small">${x.kind === 'bake' ? '' : hm(near(x.t))}</span>`}</time><div><b>${ttl(x)}</b><br><span class="soft">${line(x)}</span></div></li>`;
   return `<div class="hero"><div class="in">${p.st.loc ? `<div class="where" role="group" aria-label="Where the starter is">${[['counter', 'On the counter'], ['fridge', 'In the fridge']].map(([k, t]) => `<button data-a="loc:${k}" aria-pressed="${p.st.loc === k}"${pend?.k === k ? ' data-wait' : ''}>${t}</button>`).join('')}</div>` : ''}<div class="say"><h1>${c.h}</h1><p class="small">${esc(a.text)}${a.peakAt && a.f < .9 && !a.low && p.st.loc !== 'fridge' ? `, highest around ${hm(near(a.peakAt))}` : ''}</p></div>${jar(a, p.st.loc === 'fridge', a.fedAt ? `fed ${dayDiff(a.fedAt) ? new Date(a.fedAt).toLocaleDateString('en-GB', { weekday: 'short' }) : hm(a.fedAt)}` : '')}<div class="wide">${c.body}${c.btn ? `<div class="row acts">${c.btn}</div>` : ''}</div></div></div>
   ${SLOTS.some(k => BKS[k]) ? `<section class="band"><div class="in"><h2>${SLOTS.filter(k => BKS[k]).length > 1 ? 'Your breads' : 'Your bread'}</h2><div class="cards">${SLOTS.filter(live).map(k => `<div class="set"><div><b>${breadBox(BKS[k])}</b><br><span class="soft">${breadLine(BKS[k])}</span></div><button data-a="bake:${k}">${bakeNow(BKS[k]) ? 'Bake it' : 'Continue'}</button></div>`).join('')}${keptRows()}</div></div></section>` : ''}${p.st.loc ? `<section><div class="in">${skip}</div></section>${p.paused ? '' : `<section><div class="in"><div class="pages"><div class="paper"><h2>Plan</h2>${td.length ? `<h3>Today<span>${pday(n)}</span></h3><ul class="tl">${td.map(x => row(x, true)).join('').replace(GRAMS, '$1\u00a0g')}</ul>` : ''}${tm.length || breadTm() ? `<h3>Tomorrow<span>${pday(n + DAY)}</span></h3><ul class="tl">${breadTm() ? `<li class="bread"><time>${SLOTS.some(k => BKS[k]?.eve && BKS[k].mode === 'night') ? 'Evening' : todayAt(n + DAY)}</time><div><b>Bake today’s bread</b><br><span class="soft">${bakeSpan()}</span></div></li>` : ''}${tm.map(x => row(x, true)).join('').replace(GRAMS, '$1\u00a0g')}</ul>` : ''}${later}</div></div></div></section>`}` : ''}
-  <section><div class="in">
+  ${saveOnline()}<section><div class="in">
   ${fold('set', 'Settings', `${p.paused ? 'Baking is paused' : `Baking ${daysText(E.bakeDays(S))}`}, kitchen ${deg(p.T)}`, `
    <div class="gbox">${group('Starter and kitchen', `<div class="set"><div><b>Starter</b><br><span class="soft small">Stiff has half as much water</span></div>${seg('type', [['regular', 'Regular'], ['stiff', 'Stiff']], S.type || 'regular')}</div>
    <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.T === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.T))}</div>
@@ -278,7 +283,7 @@ function starterPage() {
    <p>Feed the starter ${t.eve ? 'the same morning' : 'the evening before'}, at ${clock(t.feed)}. <span class="soft">I work that out for you.</span></p>`))(E.times(S, p.T))}
    ${E.bakeDays(S).length === 7 ? '' : group('Days without dough', `<div class="set"><div><b>Keep the starter</b></div>${seg('stay', [['counter', 'Counter'], ['fridge', 'Fridge']], S.stay)}</div>
    <div class="set"><div><b>Feed it at</b><br><span class="soft small">${S.stay === 'fridge' ? 'When it comes out of the fridge' : 'Once a day'}</span></div>${stepper('feed', clock(S.feed ?? 8))}</div>`)}</div>
-   ${IPHONE ? box(group('Timer', `<div class="set"><div><b>Start timer in</b><br><span class="soft small">${S.clock === true ? 'Your iPhone rings. <button class="txt" style="min-height:0;padding:0" data-a="ring:again">Set up again</button>' : S.clock === 'app' ? 'It won’t ring if you watch a video' : 'You choose the first time'}</span></div><div class="seg" role="group">${[['phone', 'App + iPhone', true], ['app', 'App only', 'app']].map(([k, t, v]) => `<button data-a="ring:${k}" aria-pressed="${S.clock === v}">${t}</button>`).join('')}</div></div>`)) : ''}`)}
+   ${IPHONE ? box(group('Timer', `<div class="set"><div><b>Start timer in</b><br><span class="soft small">${S.clock === true ? 'Your iPhone rings. <button class="txt" style="min-height:0;padding:0" data-a="ring:again">Set up again</button>' : S.clock === 'app' ? 'It won’t ring if you watch a video' : 'You choose the first time'}</span></div><div class="seg" role="group">${[['phone', 'App + iPhone', true], ['app', 'App only', 'app']].map(([k, t, v]) => `<button data-a="ring:${k}" aria-pressed="${S.clock === v}">${t}</button>`).join('')}</div></div>`)) : ''}${accountBox()}`)}
   ${fold('log', 'Diary', evs[0] ? `${evs.length > 1 ? 'What you have done, newest first' : EVT(evs[0])}` : 'Nothing yet', (evs.length ? `<ul class="tl log">${evs.slice(0, showAll ? 120 : 6).map(e => `<li><time>${dname(e.t)}<br><span class="soft small">${hm(e.t)}</span></time><div>${EVT(e)}</div><button data-a="edit:${esc(e.id)}">Edit</button></li>`).join('')}</ul>${evs.length > 6 && !showAll ? '<button data-a="all">Show older</button>' : ''}` : '<p class="soft">It fills in by itself as you feed the starter and follow the recipe.</p>') + (p.st.loc ? '<p class="soft small">The recipe adds the starter it uses. Took some for pancakes or a friend? <button class="txt" style="min-height:0;padding:0" data-a="dlg:used">Add it here</button></p>' : ''))}
   ${breadLog()}
   </div></section>`;
@@ -480,14 +485,15 @@ function hold() {
 let still = false, begun = 0; // no redraw while a tapped link is being followed; a double tap must not start two, or clear what it just started
 function render() { E.fridge = S.fridge;
   if (still) return;
-  if (!ready && !EV.length && !note) return;
+  if (!ready && !EV.length && !note && !gate) return;
   const f = document.activeElement; if (f?.id === 'bake' || f?.id?.startsWith('su-')) return;
   const id = f?.id, act = f?.dataset?.a;
   const keep = hold();
   patch($('note'), note ? `<div class="in" style="padding-block:12px"><p class="warn">${esc(note)}</p></div>` : '');
-  if (ready || EV.length) patch($('app'), tab === 'starter' ? starter() : recipe());
+  document.body.toggleAttribute('data-gate', !!gate);
+  if (gate) patch($('app'), gatePage()); else if (ready || EV.length) patch($('app'), tab === 'starter' ? starter() : recipe());
   for (const t of ['starter', 'recipe']) tab === t ? $('tab-' + t).setAttribute('aria-current', 'page') : $('tab-' + t).removeAttribute('aria-current');
-  { const s = tab === 'recipe' && BK && !BK.cold ? (L => L[Math.min(BK.i, L.length - 1)])(Recipe.steps(BK, BK.a, E)) : null; document.documentElement.dataset.half = s?.sleep ? 'night' : s?.bake ? 'bake' : ''; } // baking day has its own colours
+  { const s = !gate && tab === 'recipe' && BK && !BK.cold ? (L => L[Math.min(BK.i, L.length - 1)])(Recipe.steps(BK, BK.a, E)) : null; document.documentElement.dataset.half = s?.sleep ? 'night' : s?.bake ? 'bake' : ''; } // baking day has its own colours
   keep(); window.jarPlay?.arm(); window.bakeArt?.arm();
   if (f?.isConnected && f.id === (id || '') && f.dataset?.a === act) return;
   if (id && $(id)) $(id).focus({ preventScroll: true }); else if (act) document.querySelector(`#app [data-a="${CSS.escape(act)}"]`)?.focus({ preventScroll: true });
@@ -589,12 +595,13 @@ async function awake() {
 }
 // ---------- a photo of the bread
 // Made small on the phone before it is saved: at most 1200 px and about 100 kB, where the camera's own is 2 to 5 MB. Drawing it again also leaves out where it was taken.
-// In Claude it is an asset of the artifact, on the website it stays in this browser (IndexedDB). A bake and a bread only hold its id
+// In Claude it is an asset of the artifact. On the website it is in the account, or in this browser (IndexedDB) without one. A bake and a bread only hold its id
 let pics = null, picBusy = null; const PURL = {}, PMAX = 100e3;
 const picDb = () => new Promise((ok, no) => { const r = indexedDB.open('sunday-loaf', 1); r.onupgradeneeded = () => r.result.createObjectStore('photos'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const picDo = async (mode, fn) => { const d = await picDb(); try { return await new Promise((ok, no) => { const t = d.transaction('photos', mode), q = fn(t.objectStore('photos')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); }); } finally { d.close(); } };
-const localPics = () => ({ put: async b => { const id = rid(); await picDo('readwrite', o => o.put(b, id)); PURL[id] = URL.createObjectURL(b); return id; }, del: id => picDo('readwrite', o => o.delete(id)),
-  url: id => { if (PURL[id] === undefined) { PURL[id] = ''; picDo('readonly', o => o.get(id)).then(b => { if (b) { PURL[id] = URL.createObjectURL(b); picShow(); } }).catch(() => {}); } return PURL[id]; } });
+const picSrc = { put: (b, id) => picDo('readwrite', o => o.put(b, id)), get: id => picDo('readonly', o => o.get(id)), del: id => picDo('readwrite', o => o.delete(id)) };
+const blobPics = P => ({ put: async b => { const id = rid(); await P.put(b, id); PURL[id] = URL.createObjectURL(b); return id; }, del: id => P.del(id), get: id => P.get(id),
+  url: id => { if (PURL[id] === undefined) { PURL[id] = ''; P.get(id).then(b => { if (b) { PURL[id] = URL.createObjectURL(b); picShow(); } }).catch(() => setTimeout(() => { delete PURL[id]; }, 15e3)); } return PURL[id]; } });
 const cloudPics = A => ({ put: async b => (await A.upload(b)).id, del: id => A.delete(id), url: id => '/_blob/' + encodeURIComponent(id) });
 async function shrink(file) {
   let im; try { im = await createImageBitmap(file); } catch { const u = URL.createObjectURL(file); try { im = new Image(); im.src = u; await im.decode(); } finally { URL.revokeObjectURL(u); } }
@@ -612,7 +619,7 @@ const picBox = (id, at) => !pics ? '' : picBusy === at ? `<button type="button" 
   : `<div class="set photo">${at === 'dlg' ? `<span class="thumb">${picImg(id)}</span>` : `<button type="button" class="thumb" data-a="see:${esc(id)}" aria-label="See the photo">${picImg(id)}</button>`}<div class="row"><button type="button" data-a="pic:${at}">Change</button><button type="button" data-a="nopic:${at}">Remove</button></div></div>`;
 function picShow() { render(); if (draft?.kind === 'bread' && $('ph')) { $('ph').innerHTML = picBox(draft.photo, 'dlg'); $('dlg').querySelector('[type=submit]').disabled = picBusy === 'dlg'; } }
 // A photo nothing points at any more is deleted a little later, so Undo still has it
-const picDrop = id => id && setTimeout(() => { if (draft?.photo === id) return picDrop(id); if (![...SLOTS.map(k => BKS[k]), ...BREADS].some(x => x?.photo === id)) { const u = PURL[id]; delete PURL[id]; if (u) URL.revokeObjectURL(u); pics.del(id).catch(() => {}); } }, 20e3);
+const picDrop = id => id && setTimeout(() => { if (draft?.photo === id) return picDrop(id); if (![...SLOTS.map(k => BKS[k]), ...BREADS, ...TRASH].some(x => x?.photo === id)) { const u = PURL[id]; delete PURL[id]; if (u) URL.revokeObjectURL(u); pics.del(id).catch(() => {}); } }, 20e3);
 const setPic = (k, photo) => { BKS[k] = { ...BKS[k], photo }; if (k === slot) BK = BKS[k]; store.set('state/' + k, BKS[k]); };
 const picIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true, id: 'pic' }); document.body.append(picIn);
 picIn.addEventListener('change', async () => {
@@ -633,11 +640,12 @@ const half = b => b.loaves === 2 || b.split || b.kept ? 2 : 1, each = (b, k) => 
 // In the list a result is a few words, and the "?" has all of it. Own words are summed up by Claude in notes/<bake>.short; until then the first words stand in
 const SHORT = { good: 'Good', under: 'Dense', over: 'Flat', hot: 'Holes at the top' };
 function brief(b, own) { const n = NOTES.find(n => n.id === b.id); if (n?.short && n.of === own) return n.short; return own.length <= 28 ? own : own.slice(0, 28).replace(/\s+\S*$/, '') + '…'; }
+const bin = () => { const L = TRASH.filter(b => now() - b.del < KEEP); return L.length ? `<details class="bin" data-k="bin" ${opened.has('bin') ? 'open' : ''}><summary>Deleted breads (${L.length})</summary><p class="soft small">You can put a bread back for 30 days.</p>${L.map(b => `<div class="set"><div>${pday(b.t)}</div><button data-a="unbin:${esc(b.id)}">Put back</button></div>`).join('')}</details>` : ''; };
 function breadLog() {
   const good = BREADS.filter(b => b.res === 'good').length, row = b => {
     const c = came(b), own = (b.say || '').trim(), sum = c ? SHORT[c[0]] : brief(b, own), full = [c && c[1], own && esc(own)].filter(Boolean).join('<br>');
     return `<li class="${b.res === 'good' ? 'good' : ''}${b.photo && pics ? ' pic' : ''}"><time>${pday(b.t)}</time><div>${b.loaves === 2 ? '<p class="soft small">Two breads, each with</p>' : ''}<div class="used">${['flour', 'water', 'starter'].map(k => `<div><b>${each(b, k)} g</b><span>${k}</span></div>`).join('')}</div>${sum ? say('br-' + b.id, esc(sum), full) : ''}</div><button data-a="bread:${esc(b.id)}">Edit</button>${b.photo && pics ? `<button class="thumb" data-a="see:${esc(b.photo)}" aria-label="See the photo">${picImg(b.photo)}</button>` : ''}</li>`; };
-  return fold('breads', 'Bread Results', BREADS.length ? `${BREADS.length} bake${BREADS.length > 1 ? 's' : ''}${good ? `, ${good} good` : ''}` : 'Nothing yet', BREADS.length ? `<ul class="tl log breads">${BREADS.slice(0, allBreads ? 120 : 6).map(row).join('')}</ul>${BREADS.length > 6 && !allBreads ? '<button data-a="allbreads">Show older</button>' : ''}` : '<p class="soft">Every bread you finish in the recipe is saved here, with how it turned out and what you used.</p>');
+  return fold('breads', 'Bread Results', BREADS.length ? `${BREADS.length} bake${BREADS.length > 1 ? 's' : ''}${good ? `, ${good} good` : ''}` : 'Nothing yet', (BREADS.length ? `<ul class="tl log breads">${BREADS.slice(0, allBreads ? 120 : 6).map(row).join('')}</ul>${BREADS.length > 6 && !allBreads ? '<button data-a="allbreads">Show older</button>' : ''}` : '<p class="soft">Every bread you finish in the recipe is saved here, with how it turned out and what you used.</p>') + bin());
 }
 function openBread(b) {
   if (!b) return; draft = { kind: 'bread', id: b.id, photo: b.photo || null }; const two = half(b) === 2, num = (k, l) => `<label>${l} (g)<input name="${k}" type="number" inputmode="numeric" min="0" max="2000" step="1" value="${each(b, k)}"></label>`;
@@ -648,7 +656,7 @@ function openBread(b) {
   <div class="btns"><button class="go" type="submit" value="ok">Save</button><button type="button" class="bad" data-a="delbread">Delete</button><button type="button" data-a="close">Cancel</button></div></form>`;
   if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
 }
-const bare = ({ id, ...r }) => r, putBread = b => { BREADS = [...BREADS.filter(x => x.id !== b.id), b].sort((x, y) => y.t - x.t); store.set('bakes/' + b.id, bare(b)); render(); };
+const bare = ({ id, ...r }) => r, putBread = b => { setBreads([...BREADS, ...TRASH].filter(x => x.id !== b.id).concat(b)); store.set('bakes/' + b.id, bare(b)); render(); };
 function saveBread(f) {
   const b = BREADS.find(x => x.id === draft.id); if (!b) return closeDlg(); const a = { ...b.a }, photo = draft.photo;
   for (const k of ['flour', 'water', 'starter']) { const g = Math.round(+f[k]); if (f[k] === '' || !(g > 0)) return $('err').textContent = 'Write how many grams of flour, water and starter.'; if (g !== each(b, k)) a[k] = g * half(b); }
@@ -679,6 +687,7 @@ $('dlg').addEventListener('cancel', () => draft = null);
 $('dlg').addEventListener('submit', e => {
   e.preventDefault(); if (!draft) return;
   if (draft.kind === 'quit') { const p = BK.photo; closeDlg(); endBK(); picDrop(p); return render(); }
+  if (draft.kind === 'account') return accountSend(Object.fromEntries(new FormData(e.target)));
   if (draft.kind === 'bread') return saveBread(Object.fromEntries(new FormData(e.target)));
   const f = Object.fromEntries(new FormData(e.target)), old = draft.id && EV.find(x => x.id === draft.id), k = old ? old.kind : draft.kind, o = { kind: k };
   const t = f.t ? +new Date(f.t) : old ? old.t : now();
@@ -715,7 +724,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const [a, k, v] = b.dataset.a.split(':');
   tap = b; setTimeout(() => tap = null);
   if (still) return e.preventDefault();
-  if (a === 'close') return closeDlg(); if (!ready) return;
+  if (a === 'close') return closeDlg(); if (acc(a, k)) return; if (!ready || gate) return;
   if (pend && a !== 'loc') settle();
   const L = BK && Recipe.steps(BK, BK.a, E);
   if (a === 'undo') { undo?.(); $('toast').innerHTML = ''; }
@@ -736,7 +745,8 @@ document.addEventListener('click', e => {
   if (a === 'odsave' || a === 'odusual') { const was = S.once || null; closeDlg(); saveS({ once: a === 'odusual' ? null : { day: od.day, feed: od.feed, mix: od.mix } }); toast(a === 'odusual' ? 'Back to the usual times' : 'New times for this bread', () => saveS({ once: was })); }
   if (a === 'note') return openNote();
   if (a === 'bread') openBread(BREADS.find(x => x.id === k));
-  if (a === 'delbread') { const b = BREADS.find(x => x.id === draft.id); closeDlg(); if (b) { BREADS = BREADS.filter(x => x !== b); store.del('bakes/' + b.id); picDrop(b.photo); render(); toast('Deleted', () => putBread(b)); } }
+  if (a === 'delbread') { const b = BREADS.find(x => x.id === draft.id); closeDlg(); if (b) { putBread({ ...b, del: now() }); toast('Deleted', () => putBread(b)); } }
+  if (a === 'unbin') { const b = TRASH.find(x => x.id === k); if (b) { const { del, ...r } = b; putBread(r); toast('Back in your Bread Results', () => putBread(b)); } }
   if (a === 'allbreads') { allBreads = true; render(); }
   if (a === 'edit') open('edit', EV.find(x => x.id === k));
   if (a === 'del') { const o = EV.find(x => x.id === draft.id); closeDlg(); if (o) { drop(o.id); const { id, ...r } = o; toast('Deleted', () => { EV.push(o); store.set('events/' + id, r); render(); }); } }
@@ -887,12 +897,157 @@ setInterval(() => { if (!$('dlg').open) render(); }, 60e3);
 document.addEventListener('visibilitychange', () => { if (document.hidden) return settle(); if (!$('dlg').open) render(); checkTimers(); if (ready) sound(); awake(); });
 addEventListener('pagehide', settle);
 
+// ---------- account, only on the website: who you are, and everything saved online (account.js)
+// Without an account all of it is only in this browser. `gate` is a page shown instead of the app: welcome, ask, moving, stuck
+const SITE_APP = !window.claude, LOCAL = 'sunday-loaf', LEVELS = [['spontaneous', 'Spontaneous Baker'], ['enthusiast', 'Bread Enthusiast'], ['pro', 'Sourdough Pro']];
+let gate = null, C = null, who = null, prof = null, synced = true, moved = '', found = null, copy = null;
+const getC = async () => C ||= await import('./account.js');
+const PATH = /^(state|events|bakes|notes)\/[\w-]{1,60}$/, SLOT = SLOTS.map(k => 'state/' + k);
+const localData = () => { try { const d = JSON.parse(ls.get(LOCAL)); return d && Object.keys(d).length ? d : null; } catch { return null; } };
+const count = (d, k) => Object.keys(d).filter(p => p.startsWith(k + '/') && !d[p]?.del).length, many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+const inside = d => { const L = [count(d, 'bakes') && many(count(d, 'bakes'), 'bread', 'breads'), count(d, 'events') && many(count(d, 'events'), 'diary line', 'diary lines')].filter(Boolean); return L.join(' and ') || 'your settings'; };
+const gatePage = () => ({
+  welcome: `<div class="hero"><div class="in"><div class="wide"><h1>Welcome to Sunday&nbsp;loaf</h1><p>Look after your sourdough starter and bake bread, one step at a time.</p></div></div></div>
+    <section><div class="in"><p>With an account, your starter, breads and photos are saved online. You still have them if you change phone or clear your browser.</p><div class="ways"><button class="go" data-a="acc:up">Create account</button><button data-a="acc:in">Log in</button></div>
+    <button class="quiet" data-a="solo">Use it without an account</button><p class="soft small" style="text-align:center;margin-top:-10px">Then it’s only saved in this browser.</p></div></section>`,
+  ask: `<div class="hero"><div class="in"><div class="wide"><h1>Add what’s in this browser?</h1><p>There ${/^1 /.test(found || '') && !/ and /.test(found) ? 'is' : 'are'} ${esc(found)} here from before you logged in.</p></div></div></div>
+    <section><div class="in"><div class="ways"><button class="go" data-a="move">Add it</button><button data-a="leave">Not now</button></div><p class="soft small">Say “Not now” if it belongs to someone else. It stays in this browser.</p></div></section>`,
+  moving: `<div class="hero"><div class="in"><div class="wide"><h1>Saving your breads online</h1><p>Keep this page open. ${esc(moved)}</p></div></div></div>`,
+  stuck: `<div class="hero"><div class="in"><div class="wide"><h1>Not everything is online yet</h1><p>Nothing is lost. It’s still in this browser. Check your connection and try again.</p></div></div></div><section><div class="in"><button class="go" data-a="move">Try again</button></div></section>`,
+}[gate] || '');
+const saveOnline = () => !SITE_APP || who || !EV.length ? '' : `<section class="band"><div class="in"><h2>Save it online</h2><p>Right now everything is only in this browser. With an account you still have it if you change phone or clear your browser.</p><div class="ways"><button class="go" data-a="acc:up">Create account</button><button data-a="acc:in">Log in</button></div></div></section>`;
+function accountBox() {
+  if (!SITE_APP) return '';
+  const lv = LEVELS.find(l => l[0] === prof?.level), me = who && `<div class="set"><div><b>${esc(prof?.name || 'You')}</b><br><span class="soft small">${lv ? lv[1] + '<br>' : ''}<span style="overflow-wrap:anywhere">${esc(who.email)}</span></span></div><button data-a="acc:me">Edit</button></div>
+    <div class="set"><div><b>${synced ? 'Everything is saved online' : 'Saved on this phone'}</b>${synced ? '' : '<br><span class="soft small">It goes online when you have a connection</span>'}</div><button data-a="logout">Log out</button></div>`;
+  return `<div class="gbox">${group(who ? 'Account' : 'Your data', `${me || ''}<div class="set"><div><b>Your own copy</b><br><span class="soft small">A file with everything, photos too</span></div><div class="row"><button data-a="copy">Save</button><button data-a="uncopy">Put back</button></div></div>`)}</div>`;
+}
+const WHY = { 'auth/email-already-in-use': 'That email already has an account. Log in instead.', 'auth/invalid-email': 'That email doesn’t look right.', 'auth/weak-password': 'Use a longer password.', 'auth/too-many-requests': 'Too many tries. Wait a few minutes and try again.', 'auth/network-request-failed': 'No connection. Check it and try again.', 'auth/user-disabled': 'This account is closed.',
+  ...Object.fromEntries(['invalid-credential', 'wrong-password', 'user-not-found', 'invalid-login-credentials'].map(k => ['auth/' + k, 'Wrong email or password.'])) };
+function openAccount(mode, email = '') {
+  draft = { kind: 'account', mode, level: mode === 'me' ? prof?.level : null };
+  const field = (n, l, type, auto, v = '', more = '') => `<label>${l}<input name="${n}" type="${type}" autocomplete="${auto}" value="${esc(v)}" ${type === 'text' ? 'maxlength="60"' : 'autocapitalize="none" spellcheck="false" maxlength="200"'}>${more}</label>`;
+  const level = () => `<fieldset><legend>What kind of baker are you?</legend>${LEVELS.map(([k, t]) => `<label class="opt"><input type="radio" name="level" value="${k}"${draft.level === k ? ' checked' : ''}>${t}</label>`).join('')}</fieldset>`;
+  const T = { up: ['Create account', 'Create account'], in: ['Log in', 'Log in'], forgot: ['Forgot your password?', 'Send me a link'], me: ['Your account', 'Save'] }[mode];
+  $('dlg').innerHTML = `<form method="dialog" novalidate><h2 id="dlgt" tabindex="-1" autofocus>${T[0]}</h2>${mode === 'forgot' ? '<p>I’ll email you a link to choose a new one.</p>' : ''}
+  ${mode === 'up' || mode === 'me' ? field('name', 'Name', 'text', 'name', mode === 'me' ? prof?.name : '') + level() : ''}
+  ${mode === 'me' ? '' : field('email', 'Email', 'email', mode === 'up' ? 'email' : 'username', email)}
+  ${mode === 'up' ? field('pw', 'Password', 'password', 'new-password', '', '<span class="soft small">At least 8 characters</span>') + field('pw2', 'Password again', 'password', 'new-password') : mode === 'in' ? field('pw', 'Password', 'password', 'current-password') : ''}
+  ${mode === 'up' ? '<p class="soft small">Your name, email, breads and photos are saved with Google Firebase. Other bakers can’t see them. The person who runs the app can.</p>' : ''}
+  <p id="err" class="small" style="color:var(--red)" role="alert"></p><div class="btns"><button class="go" type="submit" value="ok">${T[1]}</button><button type="button" data-a="close">Cancel</button></div>
+  ${mode === 'in' ? '<div class="row" style="justify-content:space-between"><button type="button" class="txt" data-a="acc:forgot">Forgot password?</button><button type="button" class="txt" data-a="acc:up">Create account</button></div>' : mode === 'up' ? '<button type="button" class="txt" data-a="acc:in">I already have an account</button>' : ''}</form>`;
+  if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; $('dlgt').focus({ preventScroll: true });
+}
+async function accountSend(f) {
+  const d = draft, m = d.mode, no = t => { if (draft === d) $('err').textContent = t; }, email = (f.email || '').trim(), name = (f.name || '').trim();
+  if (d.busy) return; no('');
+  if ((m === 'up' || m === 'me') && !name) return no('Write your name.');
+  if ((m === 'up' || m === 'me') && !f.level) return no('Choose what kind of baker you are.');
+  if (m === 'me') { prof = { ...prof, name, level: f.level }; store.set('state/profile', prof); closeDlg(); toast('Changed'); return render(); }
+  if (!/^\S+@\S+\.\S+$/.test(email)) return no(email ? WHY['auth/invalid-email'] : 'Write your email.');
+  if (m !== 'forgot' && !f.pw) return no('Write your password.');
+  if (m === 'up' && f.pw.length < 8) return no('The password needs at least 8 characters.');
+  if (m === 'up' && f.pw !== f.pw2) return no('The two passwords are not the same.');
+  const go = $('dlg').querySelector('[type=submit]'), was = go.textContent; d.busy = true; go.disabled = true; go.textContent = 'One moment…';
+  try {
+    const c = await getC();
+    if (m === 'forgot') { await c.forgot(email); closeDlg(); return toast('If you have an account, a link is on its way. Check spam too.'); }
+    const u = await (m === 'up' ? c.signUp : c.logIn)(email, f.pw);
+    if (m === 'up') { ls.set('sl-profile', JSON.stringify({ uid: u.uid, name, level: f.level, t: now() })); ls.set('sl-new', u.uid); }
+    ls.set('sl-user', u.uid); location.reload();
+  } catch (e) { d.busy = false; go.disabled = false; go.textContent = was; no(WHY[e?.code] || (e instanceof TypeError ? WHY['auth/network-request-failed'] : 'That didn’t work. Try again.')); }
+}
+// Puts a whole set of data in without taking anything away: only what is missing is written. Settings only into an empty place. A bake in progress goes into a free slot
+async function merge(to, d, P, slots, step = () => {}) {
+  const have = await to.read(true), L = [], empty = !have['state/settings'], n = P.length; let i = 0;
+  for (const [id, b] of P) { step(`Photo ${++i} of ${n}.`); await to.putPhoto(id, b); } // photos first, so a bread never points at one that isn’t there
+  for (const p of Object.keys(d)) if (PATH.test(p) && d[p] && typeof d[p] === 'object') {
+    if (!p.startsWith('state/')) { if (!have[p] || (have[p].del && !d[p].del)) L.push([p, d[p]]); }
+    else if (p === 'state/settings' && empty) L.push([p, d[p]]);
+  }
+  const free = SLOT.filter(p => !have[p]?.on), late = [];
+  if (slots || empty) for (const p of SLOT) if (d[p]?.on && !SLOT.some(q => have[q]?.on && have[q].t === d[p].t)) { const q = free.includes(p) ? p : free[0]; if (!q) { late.push(p); continue; } free.splice(free.indexOf(q), 1); L.push([q, d[p]]); }
+  L.sort((a, b) => a[0].startsWith('state/') - b[0].startsWith('state/')); // settings last: until they are there, trying again starts from the beginning
+  step('Almost done.'); if (L.length) await to.write(L);
+  const got = await to.read(true); for (const [p, v] of L) if (JSON.stringify(got[p]) !== JSON.stringify(v)) throw Error('not saved: ' + p);
+  return { put: L.length, late };
+}
+const photoIds = d => [...new Set(Object.values(d).map(x => x?.photo).filter(x => typeof x === 'string' && /^[\w-]{1,60}$/.test(x)))];
+const gather = async (d, src) => { const P = []; for (const id of photoIds(d)) { const b = await src.get(id); if (b) P.push([id, b]); } return P; };
+// What was in this browser moves into the account. The browser keeps its copy under another name, so nothing is ever only in one place
+async function moveIn() {
+  gate = 'moving'; moved = ''; render();
+  try {
+    const raw = ls.get(LOCAL), d = localData(); if (d) { const r = await merge(C, d, window.indexedDB ? await gather(d, picSrc) : [], true, t => { moved = t; render(); });
+      if (!ls.set(`${LOCAL}-moved-${now()}`, raw)) throw Error('full'); ls.del(LOCAL); if (r.late.length) setTimeout(() => toast('A bread in progress had no free place. It is still in this browser.'), 1500); }
+    ls.del('sl-new'); openCloud();
+  } catch (e) { console.warn(e); gate = 'stuck'; render(); }
+}
+function openCloud() {
+  gate = null; const p = (() => { try { return JSON.parse(ls.get('sl-profile')); } catch { return null; } })();
+  $('app').innerHTML = '<div class="hero"><div class="in"><h1>Sunday loaf</h1><p class="wide">Loading your starter…</p></div></div>'; document.body.removeAttribute('data-gate');
+  const db = C.db(); C.online(x => { if (x !== synced) { synced = x; render(); } }, e => { note = `That was not saved online (${e?.code || 'error'}). Reload the page and try again.`; render(); });
+  pics = blobPics(C.photos); vault = C; dbStore(db);
+  db.doc('state/profile').onSnapshot(x => { if (x.exists) { prof = x.data(); render(); } }, () => {});
+  if (p?.uid === who.uid) { const { uid, ...o } = p; prof = o; C.store.set('state/profile', o); C.flush(60000).then(() => ls.del('sl-profile'), () => {}); }
+}
+async function siteBoot() {
+  navigator.storage?.persist?.().catch(() => {});
+  if (!ls.get('sl-user')) { if (!localData() && !ls.get('sl-solo')) gate = 'welcome'; return localStore(); }
+  try { await getC(); who = await C.user(); } catch { note = 'Can’t reach your account. Your breads are safe. Check your connection and reload the page.'; $('app').innerHTML = ''; return render(); }
+  if (!who) { ls.del('sl-user'); if (!localData()) gate = 'welcome'; localStore(); return toast('You’re logged out. Log in again.'); }
+  C.onOut(() => { if (!leaving) location.reload(); });
+  const d = localData(); if (!d) { ls.del('sl-new'); return openCloud(); }
+  if (ls.get('sl-new') === who.uid) return moveIn(); if (ls.get('sl-left') === who.uid) return openCloud();
+  found = inside(d); gate = 'ask'; render();
+}
+let leaving = false;
+async function logOut() {
+  toast('Logging out…'); leaving = true;
+  try { await C.logOut(); } catch { leaving = false; return toast('Not everything is online yet. Connect to the internet, then log out.'); }
+  for (const k of ['sl-user', 'sl-synced', 'sl-new']) ls.del(k); location.reload();
+}
+const blobText = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(b); });
+const ask = (title, text, btns) => { draft = null; $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>${title}</h2><p>${text}</p><div class="btns">${btns}</div></form>`; if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true }); };
+async function saveCopy() {
+  toast('Getting everything together…');
+  try {
+    const docs = await vault.read(false), photos = {}; let missing = 0; for (const id of photoIds(docs)) { const b = await pics?.get(id).catch(() => null); if (b) photos[id] = await blobText(b); else missing++; }
+    if (copy?.url) URL.revokeObjectURL(copy.url); const n = Object.keys(photos).length;
+    copy = { url: URL.createObjectURL(new Blob([JSON.stringify({ app: 'sunday-loaf', v: 1, saved: new Date(now()).toISOString(), docs, photos })], { type: 'application/json' })) };
+    ask('Your copy is ready', `It has ${inside(docs)}${n ? `, and ${many(n, 'photo', 'photos')}` : ''}.${missing ? ` ${many(missing, 'photo', 'photos')} could not be fetched. Try again when you have a connection.` : ''}`, `<a class="btn go" href="${copy.url}" download="Sunday loaf ${E.ymd(now())}.json">Save the file</a><button type="button" data-a="close">Close</button>`);
+  } catch { toast('The copy was not made. Check your connection and try again.'); }
+}
+const copyIn = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json', hidden: true, id: 'copy' }); document.body.append(copyIn);
+copyIn.addEventListener('change', async () => {
+  const f = copyIn.files[0]; copyIn.value = ''; if (!f) return;
+  try { const x = JSON.parse(await f.text()); if (x.app !== 'sunday-loaf' || !x.docs) throw 0; copy = { ...copy, x }; ask('Put this copy back?', `It has ${inside(x.docs)} from ${pday(+new Date(x.saved))}. Only what you’re missing is added. Nothing you have now is removed.`, '<button type="button" class="go" data-a="putback">Put it back</button><button type="button" data-a="close">Cancel</button>'); }
+  catch { toast('That file is not a copy from Sunday loaf.'); }
+});
+async function putBack() {
+  const x = copy?.x; closeDlg(); if (!x) return; toast('Putting it back…');
+  try { const P = []; for (const id of photoIds(x.docs)) if (/^data:image\/(webp|jpeg|png);base64,/.test(x.photos?.[id])) P.push([id, await (await fetch(x.photos[id])).blob()]);
+    const r = await merge(vault, x.docs, P, false); toast(r.put ? 'Your copy is back' : 'You already had all of it'); }
+  catch { toast('Not all of it was put back. Check your connection and try again.'); }
+}
+function acc(a, k) {
+  if (!SITE_APP) return false;
+  if (a === 'acc') { openAccount(k, $('dlg').open ? $('dlg').querySelector('[name=email]')?.value : ''); return true; }
+  if (a === 'solo') { ls.set('sl-solo', 1); gate = null; render(); scrollTo(0, 0); return true; }
+  if (a === 'move') { moveIn(); return true; }
+  if (a === 'leave') { ls.set('sl-left', who.uid); openCloud(); return true; }
+  if (!ready) return false;
+  if (a === 'logout') logOut(); else if (a === 'copy') saveCopy(); else if (a === 'uncopy') copyIn.click(); else if (a === 'putback') putBack(); else return false;
+  return true;
+}
+
 // A new version reloads the page: put a half-filled dialog back
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({ tab, d: draft && $('dlg').open ? { ...draft, v: Object.fromEntries(new FormData($('dlg').querySelector('form'))) } : null }));
 const boot = d => { if (d?.tab) tab = d.tab; if (d?.d) { const w = setInterval(() => { if (!ready) return; clearInterval(w); const ev = d.d.id && EV.find(x => x.id === d.d.id); if (!d.d.id || ev) open(d.d.kind, ev, d.d.v); }, 200); } };
 fromHash(); hot?.ready ? hot.ready(boot) : boot(hot?.data);
-if (window.claude?.use) claude.use('assets').then(A => { if (A) { pics = cloudPics(A); render(); } }).catch(() => {}); else if (window.indexedDB) pics = localPics();
+if (window.claude?.use) claude.use('assets').then(A => { if (A) { pics = cloudPics(A); render(); } }).catch(() => {}); else if (window.indexedDB) pics = blobPics(picSrc);
 if (window.claude?.use) claude.use('db').then(db => { if (db) dbStore(db); else { note = 'Your saved data isn’t available here. Open the page while signed in to Claude.'; render(); } });
-else localStore();
+else siteBoot();
+setTimeout(() => { if (ready) sweep(); }, 20e3);
 }
