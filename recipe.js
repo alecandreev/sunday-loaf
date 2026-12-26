@@ -23,7 +23,7 @@
 
     add('mix', 'Mix by hand', { vid: 558, used: true, time: two ? 'About 4 minutes' : 'About 2 minutes', do: [
       a.stiff ? 'Break the starter up in the water, then add the salt' : 'Stir starter, salt and water',
-      'Add the flour',
+      a.whole ? 'Add both flours' : 'Add the flour',
       'Squeeze until no dry flour is left'] });
 
     add('rest1', 'Rest', { timer: 15, tl: 'Rest', do: ['Cover the bowl and leave it'] });
@@ -62,6 +62,7 @@
       `${b.adj < 0 ? 'Go on just before' : 'Wait until'} the sample is ${high}`,
       ...(b.adj > 0 ? [`Then give it ${span(E.shift(T, a.pct, b.adj))} more`] : []),
       'The dough is puffy, wobbles and has bubbles at the edges',
+      ...(a.whole ? ['Whole wheat can rise faster, so look a little early'] : []),
       ...(b.colds?.length ? ['The middle may still be cold from the fridge'] : [])] });
 
     if (two) add('divide', 'Divide in two', { vid: 1101, timer: 15, tl: 'Rest', do: [

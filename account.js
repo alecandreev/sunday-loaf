@@ -102,7 +102,7 @@ export async function write(list) { const L = list.flatMap(([p, v]) => plan(p, v
 export const putPhoto = async (id, b) => within(F.setDoc(ref('photos/' + id), { t: Date.now(), type: b.type, b: F.Bytes.fromUint8Array(new Uint8Array(await b.arrayBuffer())) }), 60000);
 
 // ---------- the community: copies of what someone chose to share, open to everyone who is logged in
-// feed = breads, cookbook = recipes, shots = their photos. A name starts with the owner's id, and firestore.rules lets nobody else write there. The rest of an account stays closed
+// feed = breads, cookbook = recipes, shots = their photos, cheers = likes and reactions, talk = comments. A name starts with the owner's id, and firestore.rules lets nobody else write there. The rest of an account stays closed
 const own = id => `${uid()}_${id}`, sent = new Set();
 export const community = {
   async post(kind, id, d, pics, old = []) {
@@ -114,6 +114,13 @@ export const community = {
   remove(kind, id, pics) { track(F.deleteDoc(F.doc(fs, kind, own(id)))); this.drop(pics); },
   watch: (kind, n, f, bad) => F.onSnapshot(F.query(F.collection(fs, kind), F.orderBy('t', 'desc'), F.limit(n)), { includeMetadataChanges: true }, q => f(q.docs.map(d => ({ ...d.data(), id: d.id, mine: d.id.startsWith(uid() + '_') ? d.id.slice(uid().length + 1) : null })), q.metadata.fromCache), bad),
   shot: async id => { const r = F.doc(fs, 'shots', id); let d; try { d = await F.getDocFromCache(r); } catch { d = await F.getDoc(r); } return d.exists() ? new Blob([d.data().b.toUint8Array()], { type: d.data().type }) : null; },
-  // A new name also goes on what was shared before
-  async rename(name) { const I = F.documentId(); for (const k of ['feed', 'cookbook']) { const q = await F.getDocs(F.query(F.collection(fs, k), F.where(I, '>=', uid() + '_'), F.where(I, '<', uid() + '`'), F.limit(100))); for (const d of q.docs) track(F.setDoc(d.ref, { name }, { merge: true })); } },
+  // cheers = who likes a post and with which breads, one document per person and post. talk = comments. `post` is <kind>/<id>
+  hear: (what, posts, f) => F.onSnapshot(F.query(F.collection(fs, what), F.where('post', 'in', posts), F.limit(500)), q => f(q.docs.map(d => ({ ...d.data(), id: d.id, mine: d.id.startsWith(uid() + '_') ? d.id.slice(uid().length + 1) : null }))), e => console.warn(e)),
+  cheer(post, on) { const r = F.doc(fs, 'cheers', own(post.replace('/', '-'))); track(on.length ? F.setDoc(r, { t: Date.now(), post, on }) : F.deleteDoc(r)); },
+  say: (post, text, name, id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7), t = Date.now()) => track(F.setDoc(F.doc(fs, 'talk', own(id)), { t, post, name, text })),
+  unsay: id => track(F.deleteDoc(F.doc(fs, 'talk', id))),
+  // When a post is gone for good, so is what was said about it
+  async clear(kind, id) { for (const what of ['cheers', 'talk']) { const q = await F.getDocs(F.query(F.collection(fs, what), F.where('post', '==', `${kind}/${own(id)}`), F.limit(500))); for (const d of q.docs) track(F.deleteDoc(d.ref)); } },
+  // A new name also goes on what was shared and said before
+  async rename(name) { const I = F.documentId(); for (const k of ['feed', 'cookbook', 'talk']) { const q = await F.getDocs(F.query(F.collection(fs, k), F.where(I, '>=', uid() + '_'), F.where(I, '<', uid() + '`'), F.limit(100))); for (const d of q.docs) track(F.setDoc(d.ref, { name }, { merge: true })); } },
 };

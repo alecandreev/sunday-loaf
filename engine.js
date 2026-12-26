@@ -1,4 +1,4 @@
-// Pure logic for Sunday loaf: no page access, so it can be tested on its own.
+// Pure logic for Sunday Loaf: no page access, so it can be tested on its own.
 (function (root) {
   const H = 3600e3, DAY = 24 * H;
 
@@ -90,6 +90,10 @@
   }
 
   const FLOUR = { low: 60, mid: 70, high: 75 };
+  // The same three steps as an even line, for when the protein is known in percent (settings.protein): 9, 11 and 13 are the middle of each step
+  const holds = (flour, protein) => protein ? lerp([[9, 60], [11, 70], [13, 75]], protein) : FLOUR[flour];
+  // Starter per bread when none is chosen: a share of the flour, so more flour gets more starter
+  const ownStarter = (s, K, eve) => Math.round((400 + (s.fl || 0)) * starterPct(K, eve) / 500) * 5;
   // How cold it is where the dough spends the night (settings.fridge, app.js hands it over). 8 to 24 hours is for 5 °C, and half of that for
   // every 4 degrees warmer. Between two models of a dough that cools down in a few hours: HOURS carried on below 10 °C (half per 6 degrees) and the
   // growth curve of sourdough yeast (Gänzle 1998, half per 3). The Sourdough Journey: more than 12 hours above 5 °C likely overproofs
@@ -131,17 +135,19 @@
     return { read, warmAt: warmAt && risen - warmAt > H ? warmAt : null, m0, need, risen, leftH, folds: x.length, foldAt, tight, noFold, coldH: C, shaped, from, to, bakeFrom: shaped && shaped + from * H, bakeTo: shaped && shaped + to * H, late: !!(risen && now > risen + 1.5 * H) };
   }
   // fl: grams of flour per loaf more or less than 400. wet: grams of water per loaf more or less than the standard, set by the baker
-  function amounts({ loaves, kitchenT, flour, starter, type, eve, wet, fl, aim = 24 }) {
-    const F = 400 + (fl || 0), st = starter || 400 * starterPct(kitchenT, eve) / 100, pct = Math.round(st / F * 1000) / 10;
+  // ww: how much of the flour is whole wheat, in percent. It drinks more: 5 g water per 10% in 400 g flour (own estimate, on the careful side)
+  // mine: a recipe the baker wrote, in grams per loaf { flour, whole, water, salt }. Those are never worked out again
+  function amounts({ loaves, kitchenT, flour, protein, starter, type, eve, wet, fl, ww, mine, aim = 24 }) {
+    const F = mine ? mine.flour : 400 + (fl || 0), st = starter || ownStarter({ fl: F - 400 }, kitchenT, eve), whole = mine ? Math.min(F, mine.whole || 0) : Math.round(F * (ww || 0) / 500) * 5, pct = Math.round(st / F * 1000) / 10;
     // The video's percentages assume a stiff starter (1 part water, 2 parts flour).
     // Match the same total wetness with the starter at hand.
     const hy = hyd({ type }), sf = st / (1 + hy), sw = st - sf;
-    const total = (F * FLOUR[flour] / 100 + st / 3) / (F + st * 2 / 3);
-    const water = Math.round((total * (F + sf) - sw) / 5) * 5 + (wet || 0);
+    const total = (F * (holds(flour, protein) + (ww || 0) / 8) / 100 + st / 3) / (F + st * 2 / 3);
+    const water = mine ? mine.water : Math.round((total * (F + sf) - sw) / 5) * 5 + (wet || 0);
     const w = water * loaves, f = F * loaves, s = st * loaves;
     const cp = .42 * f + (hy < 1 ? .61 : .7) * s;
     let tw = (aim * (w + cp) - kitchenT * cp) / w; if (tw > 24) tw += 1;
-    return { pct, ...(hy < 1 ? { stiff: true } : {}), flour: f, water: w, hold: Math.round(w * .1 / 5) * 5, salt: Math.round(F * .02) * loaves, starter: s, waterT: Math.round(Math.max(5, Math.min(38, tw))) };
+    return { pct, ...(hy < 1 ? { stiff: true } : {}), flour: f, ...(whole ? { whole: whole * loaves } : {}), water: w, hold: Math.round(w * .1 / 5) * 5, salt: (mine ? mine.salt : Math.round(F * .02)) * loaves, starter: s, waterT: Math.round(Math.max(5, Math.min(38, tw))) };
   }
 
   function derive(events, now) {
@@ -186,7 +192,7 @@
     const eve = isEve(s), tm = times(s, T), mixH = tm.mix, feedH = tm.feed;
     const start = now >= at(now, 4) ? at(now, 4) : at(now, 4, -1), M0 = at(start, mixH), M = mixOf(s, M0), late = eve ? eveLate(M) : M + 8 * H;
     const push = (kind, due, extra) => { const t = Math.max(due, now); steps.push({ kind, ...extra, due, t, now: due <= now + .5 * H }); jar.step(kind, extra); return t; };
-    const needAt = t => (s.starter || 400 * starterPct(kitchen(s, now, t), eve) / 100) * s.loaves;
+    const needAt = t => (s.starter || ownStarter(s, kitchen(s, now, t), eve)) * s.loaves;
     const ratio = st.feed && st.feed.kept ? Math.max(1, Math.min(5, st.feed.flour / st.feed.kept)) : 3;
     let last = st.feed ? st.feed.t : null; const wish0 = s.bakeDate ? at(fromYmd(s.bakeDate), mixH, -1) : 0, wish = wish0 && mixOf(s, wish0);
     const out = { st, T, steps, late: false, daily: true, short: null };
@@ -261,7 +267,7 @@
     const nextSlot = t => { let x = at(t, fh); while (x <= t + 5 * H) x = at(x, fh, 1); return x - t < 14 * H && at(x, 0) === at(t, 0) ? Math.min(at(x, fh, 1), t + 28 * H) : x; }; // never two small feeds on one day
     const day = target(s, st, now, from), T = kitchen(s, now);
     const tm = times(s, T), eve = tm.eve, m0 = at(day, tm.mix, -1), mixAt = mixOf(s, m0), buildAt = feedAt(s, m0, tm);
-    const pct = starterPct(kitchen(s, now, mixAt), eve), need = (s.starter || 400 * pct / 100) * s.loaves;
+    const need = (s.starter || ownStarter(s, kitchen(s, now, mixAt), eve)) * s.loaves;
     const steps = [], out = { st, day, T, need, m0, mixAt, steps, late: false, daily: false };
     if (!st.loc) return out;
 

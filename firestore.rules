@@ -1,5 +1,5 @@
 rules_version = '2';
-// Everyone can reach only what is under their own user id, and the copies people chose to share (feed, cookbook, shots), which only their owner can change. Everything else is closed.
+// Everyone can reach only what is under their own user id, and the copies people chose to share (feed, cookbook, shots, cheers, talk), which only their owner can change. The one who shared a post can also take away what others said about it. Everything else is closed.
 service cloud.firestore {
   match /databases/{database}/documents {
     function mine(uid) { return request.auth != null && request.auth.uid == uid; }
@@ -10,18 +10,35 @@ service cloud.firestore {
     function words(k, n) { return request.resource.data[k] is string && request.resource.data[k].size() <= n; }
     function grams(k) { return request.resource.data[k] is number && request.resource.data[k] >= 0 && request.resource.data[k] <= 5000; }
     function base() { let d = request.resource.data; return d.t is number && d.t < request.time.toMillis() + 3600000 && words('name', 60) && d.name.size() > 0 && d.photos is list && d.photos.size() <= 2; }
+    function maybe(k, n) { return request.resource.data.get(k, '') is string && request.resource.data.get(k, '').size() <= n; }
+    function fresh() { return request.resource.data.t is number && request.resource.data.t < request.time.toMillis() + 3600000; }
+    function about(p) { return p is string && p.matches('(feed|cookbook)/[A-Za-z0-9_-]{1,100}') && exists(path('/databases/' + database + '/documents/' + p)); }
+    function host(p) { return known() && p.matches('(feed|cookbook)/' + request.auth.uid + '_.*'); }
+    match /cheers/{id} {
+      allow list: if known() && request.query.limit <= 500;
+      allow delete: if known() && (id.matches(request.auth.uid + '_.*') || host(resource.data.post));
+      allow create, update: if known() && request.resource.data.keys().hasOnly(['t', 'post', 'on']) && fresh() && about(request.resource.data.post) && id == request.auth.uid + '_' + request.resource.data.post.replace('/', '-')
+        && request.resource.data.on is list && request.resource.data.on.size() > 0 && request.resource.data.on.size() <= 6 && request.resource.data.on.hasOnly(['like', 'loaf', 'croissant', 'toast', 'baguette', 'pretzel']);
+    }
+    match /talk/{id} {
+      allow list: if known() && request.query.limit <= 500;
+      allow delete: if owner(id) || host(resource.data.post);
+      allow create: if owner(id) && request.resource.data.keys().hasOnly(['t', 'post', 'name', 'text']) && fresh() && about(request.resource.data.post) && words('name', 60) && request.resource.data.name.size() > 0 && words('text', 500) && request.resource.data.text.size() > 0;
+      allow update: if owner(id) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']) && words('name', 60) && request.resource.data.name.size() > 0;
+    }
     match /feed/{id} {
       allow get: if known();
       allow list: if known() && request.query.limit <= 200;
       allow delete: if owner(id);
-      allow create, update: if owner(id) && request.resource.data.keys().hasOnly(['t', 'name', 'photos', 'flour', 'water', 'starter', 'salt', 'two', 'res', 'say']) && base() && request.resource.data.photos.size() > 0
-        && grams('flour') && grams('water') && grams('starter') && grams('salt') && request.resource.data.two is bool && words('res', 20) && words('say', 600);
+      allow create, update: if owner(id) && request.resource.data.keys().hasOnly(['t', 'name', 'photos', 'flour', 'water', 'starter', 'salt', 'whole', 'two', 'res', 'say']) && base() && request.resource.data.photos.size() > 0
+        && grams('flour') && grams('water') && grams('starter') && grams('salt') && request.resource.data.get('whole', 0) is number && request.resource.data.get('whole', 0) >= 0 && request.resource.data.get('whole', 0) <= 5000 && request.resource.data.two is bool && words('res', 20) && words('say', 600);
     }
     match /cookbook/{id} {
       allow get: if known();
       allow list: if known() && request.query.limit <= 200;
       allow delete: if owner(id);
-      allow create, update: if owner(id) && request.resource.data.keys().hasOnly(['t', 'name', 'photos', 'title', 'ing', 'how']) && base() && words('title', 80) && request.resource.data.title.size() > 0 && words('ing', 2000) && words('how', 6000);
+      allow create, update: if owner(id) && request.resource.data.keys().hasOnly(['t', 'name', 'photos', 'title', 'ing', 'how', 'link', 'notes']) && base() && words('title', 80) && request.resource.data.title.size() > 0
+        && maybe('ing', 2000) && maybe('how', 6000) && maybe('notes', 8100) && maybe('link', 500) && request.resource.data.get('link', '').matches('(https?://.*)?');
     }
     match /shots/{id} {
       allow get: if known();
