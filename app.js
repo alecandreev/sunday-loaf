@@ -393,7 +393,7 @@ function recipe() {
   extra += T1;
   const bell = !(ring && !S.rang && !IPHONE) ? '' : trial ? `<div class="set"><div><b>Lock the phone now</b><br><span class="soft small">It rings in a moment</span></div><button data-a="notrial">Cancel</button></div>` : `<div class="set"><div><b>Try the bell with the screen off</b><br><span class="soft small">Tap, then lock the phone. It rings after 20 seconds</span></div><button data-a="trial">Try it</button></div>`;
   extra += bell;
-  if (s.result) res += `<div class="pick">${Recipe.RESULTS.map(r => `<button data-a="res:${r[0]}" aria-pressed="${BK.res === r[0]}">${r[1]}</button>`).join('')}${cloud ? `<textarea id="say-${slot}" rows="1" maxlength="600" placeholder="Or in your own words" aria-label="Your bread in your own words">${esc(BK.say)}</textarea>` : ''}</div>${BK.res ? (r => r ? say('res-' + r[0], nextRise(r), r[4]) : '')(Recipe.RESULTS.find(r => r[0] === BK.res)) : ''}`;
+  if (s.result) res += `<div class="pick">${Recipe.RESULTS.map(r => `<button data-a="res:${r[0]}" aria-pressed="${BK.res === r[0]}">${r[1]}</button>`).join('')}${cloud ? `<textarea id="say-${slot}" rows="1" maxlength="600" placeholder="Or in your own words" aria-label="Your bread in your own words">${esc(BK.say)}</textarea>` : ''}</div>${BK.res ? (r => r ? say('res-' + r[0], nextRise(r), r[4]) : '')(Recipe.RESULTS.find(r => r[0] === BK.res)) : ''}${pics ? `<div class="phrow">${picBox(BK.photo, 'bake')}</div>` : ''}`;
   const op = Recipe.options(s, BK), opts = op.length ? fold('odd', 'Not going to plan?', '', op.map(([k, t]) => `<button class="opt" data-a="odd:${k}">${t}</button>`).join('')) : '';
   const vid = s.vid ? `<a href="https://youtu.be/msqU-ylXWUs?t=${s.vid}">Watch how (${Math.floor(s.vid / 60)}:${String(s.vid % 60).padStart(2, '0')})</a>` : '';
   return sw + `<div class="hero with"><div class="in"><div class="top"><span>${stepNo(L, i)}</span>${noteBtn()}<span>${done[s.id] ? 'Done ' + hm(done[s.id]) : BK.loaves === 2 ? 'Two breads' : 'One bread'}</span></div><div class="say"><h1>${s.title}</h1>${s.time ? `<p>${s.time}</p>` : ''}</div>${bakeArt.html(s, BK, slot, risenPart(D))}<div class="wide"><div class="bar" aria-hidden="true">${L.map((x, j) => x.sleep ? '' : `${x.bake && j && !L[j - 1].bake ? '<span class="cut"></span>' : ''}<i data-i="${j}" class="${j === i ? 'c' : done[x.id] ? 'd' : ''}${x.bake ? ' b' : ''}"></i>`).join('')}</div></div></div></div>
@@ -587,6 +587,45 @@ async function awake() {
   const want = !document.hidden && running().some(x => !x.q && x.t > now() && x.t - now() < 21 * 60e3);
   try { if (want && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => lock = null); } else if (!want && lock) { await lock.release(); lock = null; } } catch { lock = null; }
 }
+// ---------- a photo of the bread
+// Made small on the phone before it is saved: at most 1200 px and about 100 kB, where the camera's own is 2 to 5 MB. Drawing it again also leaves out where it was taken.
+// In Claude it is an asset of the artifact, on the website it stays in this browser (IndexedDB). A bake and a bread only hold its id
+let pics = null, picBusy = null; const PURL = {}, PMAX = 100e3;
+const picDb = () => new Promise((ok, no) => { const r = indexedDB.open('sunday-loaf', 1); r.onupgradeneeded = () => r.result.createObjectStore('photos'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const picDo = async (mode, fn) => { const d = await picDb(); try { return await new Promise((ok, no) => { const t = d.transaction('photos', mode), q = fn(t.objectStore('photos')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); }); } finally { d.close(); } };
+const localPics = () => ({ put: async b => { const id = rid(); await picDo('readwrite', o => o.put(b, id)); PURL[id] = URL.createObjectURL(b); return id; }, del: id => picDo('readwrite', o => o.delete(id)),
+  url: id => { if (PURL[id] === undefined) { PURL[id] = ''; picDo('readonly', o => o.get(id)).then(b => { if (b) { PURL[id] = URL.createObjectURL(b); picShow(); } }).catch(() => {}); } return PURL[id]; } });
+const cloudPics = A => ({ put: async b => (await A.upload(b)).id, del: id => A.delete(id), url: id => '/_blob/' + encodeURIComponent(id) });
+async function shrink(file) {
+  let im; try { im = await createImageBitmap(file); } catch { const u = URL.createObjectURL(file); try { im = new Image(); im.src = u; await im.decode(); } finally { URL.revokeObjectURL(u); } }
+  const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height, c = document.createElement('canvas'), x = c.getContext('2d'); let out, side = 0;
+  for (const [px, q] of [[1200, .74], [1200, .64], [1080, .6], [960, .56], [800, .5], [640, .45]]) {
+    if (px !== side) { const k = Math.min(1, px / Math.max(w, h)); side = px; c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); x.imageSmoothingQuality = 'high'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); }
+    const as = t => new Promise(ok => c.toBlob(ok, t, q)); out = await as('image/webp'); if (out?.type !== 'image/webp') out = await as('image/jpeg'); // Safari can't write WebP
+    if (!out) throw Error('canvas'); if (out.size <= PMAX) break;
+  }
+  im.close?.(); return out;
+}
+const picImg = id => { const u = pics.url(id); return u ? `<img src="${esc(u)}" alt="Your bread" loading="lazy">` : ''; };
+const CAM = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A1.5 1.5 0 0 1 4.500 7H8l1.500-2.500h5L16 7h3.500A1.500 1.500 0 0 1 21 8.500v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500z"/><circle cx="12" cy="12.800" r="3.300"/></svg>';
+const picBox = (id, at) => !pics ? '' : picBusy === at ? `<button type="button" class="addpic" disabled>${CAM}Saving the photo…</button>` : !id ? `<button type="button" class="addpic" data-a="pic:${at}">${CAM}Add a photo</button>`
+  : `<div class="set photo">${at === 'dlg' ? `<span class="thumb">${picImg(id)}</span>` : `<button type="button" class="thumb" data-a="see:${esc(id)}" aria-label="See the photo">${picImg(id)}</button>`}<div class="row"><button type="button" data-a="pic:${at}">Change</button><button type="button" data-a="nopic:${at}">Remove</button></div></div>`;
+function picShow() { render(); if (draft?.kind === 'bread' && $('ph')) { $('ph').innerHTML = picBox(draft.photo, 'dlg'); $('dlg').querySelector('[type=submit]').disabled = picBusy === 'dlg'; } }
+// A photo nothing points at any more is deleted a little later, so Undo still has it
+const picDrop = id => id && setTimeout(() => { if (draft?.photo === id) return picDrop(id); if (![...SLOTS.map(k => BKS[k]), ...BREADS].some(x => x?.photo === id)) { const u = PURL[id]; delete PURL[id]; if (u) URL.revokeObjectURL(u); pics.del(id).catch(() => {}); } }, 20e3);
+const setPic = (k, photo) => { BKS[k] = { ...BKS[k], photo }; if (k === slot) BK = BKS[k]; store.set('state/' + k, BKS[k]); };
+const picIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true, id: 'pic' }); document.body.append(picIn);
+picIn.addEventListener('change', async () => {
+  const f = picIn.files[0], at = picIn.dataset.at, k = slot, t = BK?.t, d = draft; picIn.value = ''; if (!f || picBusy || !pics) return; picBusy = at; picShow();
+  let id = null, b; try { b = await shrink(f); } catch { toast('That picture can’t be opened. Try another one.'); }
+  if (b) try { id = await pics.put(b); } catch (e) { toast(e?.code === 'quota_or_state' || e?.name === 'QuotaExceededError' ? 'There is no room for more photos' : 'The photo was not saved. Try again.'); }
+  picBusy = null;
+  if (id && at === 'dlg') { if (draft === d) { picDrop(d.photo); d.photo = id; } picDrop(id); }
+  else if (id) { const done = BREADS.find(x => x.started === t); if (BKS[k]?.t === t) { picDrop(BKS[k].photo); setPic(k, id); } else if (done) putBread({ ...done, photo: id }); else picDrop(id); } // the bake may be finished while it was saving
+  picShow();
+});
+function seePic(id) { draft = null; $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>Your bread</h2><div class="big">${picImg(id)}</div><div class="btns"><button type="button" class="go" data-a="close">Close</button></div></form>`; if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true }); }
+
 // ---------- dialogs
 const dt = t => E.ymd(t) + 'T' + hm(t);
 // Bread Results: every finished bread with how it came out and what went in, in grams per bread. A dough shared by two breads is saved whole
@@ -597,26 +636,26 @@ function brief(b, own) { const n = NOTES.find(n => n.id === b.id); if (n?.short 
 function breadLog() {
   const good = BREADS.filter(b => b.res === 'good').length, row = b => {
     const c = came(b), own = (b.say || '').trim(), sum = c ? SHORT[c[0]] : brief(b, own), full = [c && c[1], own && esc(own)].filter(Boolean).join('<br>');
-    return `<li${b.res === 'good' ? ' class="good"' : ''}><time>${pday(b.t)}</time><div>${b.loaves === 2 ? '<p class="soft small">Two breads, each with</p>' : ''}<div class="used">${['flour', 'water', 'starter'].map(k => `<div><b>${each(b, k)} g</b><span>${k}</span></div>`).join('')}</div>${sum ? say('br-' + b.id, esc(sum), full) : ''}</div><button data-a="bread:${esc(b.id)}">Edit</button></li>`; };
+    return `<li class="${b.res === 'good' ? 'good' : ''}${b.photo && pics ? ' pic' : ''}"><time>${pday(b.t)}</time><div>${b.loaves === 2 ? '<p class="soft small">Two breads, each with</p>' : ''}<div class="used">${['flour', 'water', 'starter'].map(k => `<div><b>${each(b, k)} g</b><span>${k}</span></div>`).join('')}</div>${sum ? say('br-' + b.id, esc(sum), full) : ''}</div><button data-a="bread:${esc(b.id)}">Edit</button>${b.photo && pics ? `<button class="thumb" data-a="see:${esc(b.photo)}" aria-label="See the photo">${picImg(b.photo)}</button>` : ''}</li>`; };
   return fold('breads', 'Bread Results', BREADS.length ? `${BREADS.length} bake${BREADS.length > 1 ? 's' : ''}${good ? `, ${good} good` : ''}` : 'Nothing yet', BREADS.length ? `<ul class="tl log breads">${BREADS.slice(0, allBreads ? 120 : 6).map(row).join('')}</ul>${BREADS.length > 6 && !allBreads ? '<button data-a="allbreads">Show older</button>' : ''}` : '<p class="soft">Every bread you finish in the recipe is saved here, with how it turned out and what you used.</p>');
 }
 function openBread(b) {
-  if (!b) return; draft = { kind: 'bread', id: b.id }; const two = half(b) === 2, num = (k, l) => `<label>${l} (g)<input name="${k}" type="number" inputmode="numeric" min="0" max="2000" step="1" value="${each(b, k)}"></label>`;
+  if (!b) return; draft = { kind: 'bread', id: b.id, photo: b.photo || null }; const two = half(b) === 2, num = (k, l) => `<label>${l} (g)<input name="${k}" type="number" inputmode="numeric" min="0" max="2000" step="1" value="${each(b, k)}"></label>`;
   $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>Bread from ${pday(b.t)}</h2>
   <label>How it turned out<select name="res"><option value="">Not chosen</option>${Recipe.RESULTS.map(r => `<option value="${r[0]}"${b.res === r[0] ? ' selected' : ''}>${r[1]}</option>`).join('')}</select></label>
-  <label>In your own words<textarea name="say" rows="2" maxlength="600">${esc(b.say)}</textarea></label>
+  <label>In your own words<textarea name="say" rows="2" maxlength="600">${esc(b.say)}</textarea></label><div id="ph">${picBox(b.photo, 'dlg')}</div>
   <div class="three">${num('flour', 'Flour')}${num('water', 'Water')}${num('starter', 'Starter')}</div>${two ? '<p class="soft small">Grams for one bread.</p>' : ''}<p id="err" class="small" style="color:var(--red)" role="alert"></p>
   <div class="btns"><button class="go" type="submit" value="ok">Save</button><button type="button" class="bad" data-a="delbread">Delete</button><button type="button" data-a="close">Cancel</button></div></form>`;
   if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true });
 }
 const bare = ({ id, ...r }) => r, putBread = b => { BREADS = [...BREADS.filter(x => x.id !== b.id), b].sort((x, y) => y.t - x.t); store.set('bakes/' + b.id, bare(b)); render(); };
 function saveBread(f) {
-  const b = BREADS.find(x => x.id === draft.id); if (!b) return closeDlg(); const a = { ...b.a };
+  const b = BREADS.find(x => x.id === draft.id); if (!b) return closeDlg(); const a = { ...b.a }, photo = draft.photo;
   for (const k of ['flour', 'water', 'starter']) { const g = Math.round(+f[k]); if (f[k] === '' || !(g > 0)) return $('err').textContent = 'Write how many grams of flour, water and starter.'; if (g !== each(b, k)) a[k] = g * half(b); }
   a.pct = Math.round(a.starter / a.flour * 1000) / 10; closeDlg();
   // The answer on the newest bread sets how long the next one rises, so a changed answer moves that too
-  const n = { ...b, a, res: f.res || null, say: f.say.trim() }, d = b.id === BREADS[0].id ? (came(n)?.[2] || 0) - (came(b)?.[2] || 0) : 0, was = S.adj || 0, adj = Math.max(-20, Math.min(20, was + d));
-  putBread(n); if (adj !== was) saveS({ adj });
+  const n = { ...b, a, res: f.res || null, say: f.say.trim(), ...(photo || b.photo ? { photo } : {}) }, d = b.id === BREADS[0].id ? (came(n)?.[2] || 0) - (came(b)?.[2] || 0) : 0, was = S.adj || 0, adj = Math.max(-20, Math.min(20, was + d));
+  putBread(n); if (photo !== b.photo) picDrop(b.photo); if (adj !== was) saveS({ adj });
   toast(adj === was ? 'Changed' : `Changed. The next bread rises ${adj > was ? 'longer' : 'shorter'}`, () => { putBread(b); if (adj !== was) saveS({ adj: was }); });
 }
 function open(kind, ev, vals) {
@@ -639,7 +678,7 @@ document.addEventListener('touchstart', () => {}, { passive: true }); // lets iP
 $('dlg').addEventListener('cancel', () => draft = null);
 $('dlg').addEventListener('submit', e => {
   e.preventDefault(); if (!draft) return;
-  if (draft.kind === 'quit') { closeDlg(); endBK(); return render(); }
+  if (draft.kind === 'quit') { const p = BK.photo; closeDlg(); endBK(); picDrop(p); return render(); }
   if (draft.kind === 'bread') return saveBread(Object.fromEntries(new FormData(e.target)));
   const f = Object.fromEntries(new FormData(e.target)), old = draft.id && EV.find(x => x.id === draft.id), k = old ? old.kind : draft.kind, o = { kind: k };
   const t = f.t ? +new Date(f.t) : old ? old.t : now();
@@ -697,7 +736,7 @@ document.addEventListener('click', e => {
   if (a === 'odsave' || a === 'odusual') { const was = S.once || null; closeDlg(); saveS({ once: a === 'odusual' ? null : { day: od.day, feed: od.feed, mix: od.mix } }); toast(a === 'odusual' ? 'Back to the usual times' : 'New times for this bread', () => saveS({ once: was })); }
   if (a === 'note') return openNote();
   if (a === 'bread') openBread(BREADS.find(x => x.id === k));
-  if (a === 'delbread') { const b = BREADS.find(x => x.id === draft.id); closeDlg(); if (b) { BREADS = BREADS.filter(x => x !== b); store.del('bakes/' + b.id); render(); toast('Deleted', () => putBread(b)); } }
+  if (a === 'delbread') { const b = BREADS.find(x => x.id === draft.id); closeDlg(); if (b) { BREADS = BREADS.filter(x => x !== b); store.del('bakes/' + b.id); picDrop(b.photo); render(); toast('Deleted', () => putBread(b)); } }
   if (a === 'allbreads') { allBreads = true; render(); }
   if (a === 'edit') open('edit', EV.find(x => x.id === k));
   if (a === 'del') { const o = EV.find(x => x.id === draft.id); closeDlg(); if (o) { drop(o.id); const { id, ...r } = o; toast('Deleted', () => { EV.push(o); store.set('events/' + id, r); render(); }); } }
@@ -759,6 +798,9 @@ document.addEventListener('click', e => {
   if (a === 'undough') { const temps = BK.temps.slice(0, -1); closeDlg(); change({ temps, dough: temps.length ? temps[temps.length - 1].T : BK.dough0 }, 'Reading removed'); }
   if (a === 'res') saveB({ res: k });
   if (a === 'quit') open('quit');
+  if (a === 'pic') { picIn.dataset.at = k; picIn.click(); }
+  if (a === 'nopic') { if (k === 'dlg') { draft.photo = null; picShow(); } else { const p = BK.photo, t = BK.t, at = slot; setPic(slot, null); picDrop(p); render(); toast('Photo removed', () => { if (BKS[at]?.t === t) { setPic(at, p); render(); } }); } }
+  if (a === 'see') seePic(k);
   if (a === 'finish') {
     clearTimeout(typing); const r = Recipe.RESULTS.find(r => r[0] === BK.res), said = ($('say-' + slot)?.value ?? BK.say ?? '').trim(), { timers, phone, i, on, logged, touched, hold: _h, nt, jr, sp, set, ...all } = BK;
     store.set('bakes/' + rid(), JSON.parse(JSON.stringify({ ...all, t: now(), started: BK.t, res: BK.res || null, adj: BK.adj || 0, shift: E.shift(BK.dough, BK.a.pct, BK.adj), wet: BK.recipe?.wet ?? S.wet ?? 0, flour: S.flour, say: said, next: (({ flour, water }) => ({ flour, water }))(nextA()) }))); if (r?.[2]) saveS({ adj: bend(r) }); endBK(); toast(said ? 'Enjoy the bread. A note will be ready for the next one' : 'Enjoy the bread'); go('starter'); }
@@ -850,6 +892,7 @@ const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({ tab, d: draft && $('dlg').open ? { ...draft, v: Object.fromEntries(new FormData($('dlg').querySelector('form'))) } : null }));
 const boot = d => { if (d?.tab) tab = d.tab; if (d?.d) { const w = setInterval(() => { if (!ready) return; clearInterval(w); const ev = d.d.id && EV.find(x => x.id === d.d.id); if (!d.d.id || ev) open(d.d.kind, ev, d.d.v); }, 200); } };
 fromHash(); hot?.ready ? hot.ready(boot) : boot(hot?.data);
+if (window.claude?.use) claude.use('assets').then(A => { if (A) { pics = cloudPics(A); render(); } }).catch(() => {}); else if (window.indexedDB) pics = localPics();
 if (window.claude?.use) claude.use('db').then(db => { if (db) dbStore(db); else { note = 'Your saved data isn’t available here. Open the page while signed in to Claude.'; render(); } });
 else localStore();
 }
