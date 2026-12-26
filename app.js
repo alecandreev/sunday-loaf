@@ -316,7 +316,7 @@ function drawOnce() {
   const sunk = f && (m.t - f.t) / H > 1.6 * E.kitPeak(S, f.r, od.T);
   const html = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>When will you mix the dough?</h2>
   ${f ? st('feed', 'Feed the starter', f.t) : ''}${st('mix', 'Mix the dough', m.t)}
-  ${od.last && od.last >= m.t ? `<p>Mix it by ${hm(od.last)}. After that, the starter is too weak.</p>` : od.last === null ? '<p>Don’t mix it any later. The starter is getting weak.</p>' : ''}
+  ${od.last && od.last >= m.t ? `<p>Mix it by ${hm(od.last)}.<br>After that, the starter is too weak.</p>` : od.last === null ? '<p>Don’t mix it any later.<br>The starter is getting weak.</p>' : ''}
   <p class="soft">${f ? `${line(f).replace(/ Makes.*/, '')}${sunk ? ' It will have sunk a little when you mix. That still works.' : ''} ` : ''}This only changes the timing of this bread.</p>
   <div class="btns"><button type="button" class="go" data-a="odsave">Save</button>${S.once?.day === od.day ? `<button type="button" data-a="odusual">Back to the usual times</button>` : ''}<button type="button" data-a="close">Cancel</button></div></form>`;
   const had = document.activeElement?.dataset?.a; $('dlg').innerHTML = html; if (had?.startsWith('od:')) $('dlg').querySelector(`[data-a="${had}"]`)?.focus({ preventScroll: true });
