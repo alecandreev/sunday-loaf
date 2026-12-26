@@ -8,13 +8,15 @@ const auth = B.initializeAuth(app, { persistence: [B.indexedDBLocalPersistence, 
 const fs = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) });
 if (globalThis.EMU) { B.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); F.connectFirestoreEmulator(fs, '127.0.0.1', 8080); }
 
-const KINDS = ['state', 'events', 'bakes', 'notes'], SLOTS = ['bake', 'bakeB', 'bakeC'], MONTH = 30 * 864e5, uid = () => auth.currentUser.uid;
+const KINDS = ['state', 'events', 'bakes', 'notes'], SLOTS = ['bake', 'bakeB', 'bakeC'], MONTH = 30 * 864e5, uid = () => me;
+// The page belongs to the account it was opened with. If someone else logs in in another tab, it starts over and can never write in theirs
+let me = null;
 const ref = p => F.doc(fs, 'users', uid(), ...p.split('/')), col = c => F.collection(fs, 'users', uid(), c);
 const get = k => { try { return localStorage.getItem(k); } catch { return null; } }, keep = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 const within = (p, ms = 30000) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Object.assign(Error('slow'), { code: 'slow' })), ms))]);
 
-export const user = async () => { await auth.authStateReady(); return auth.currentUser; };
-export const onOut = f => B.onAuthStateChanged(auth, u => u || f());
+export const user = async () => { await auth.authStateReady(); me = auth.currentUser?.uid; return auth.currentUser; };
+export const onOut = f => B.onAuthStateChanged(auth, u => u?.uid === me || f());
 export const signUp = (email, pw) => B.createUserWithEmailAndPassword(auth, email, pw).then(r => r.user);
 export const logIn = (email, pw) => B.signInWithEmailAndPassword(auth, email, pw).then(r => r.user);
 export const forgot = email => B.sendPasswordResetEmail(auth, email);
