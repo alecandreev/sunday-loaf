@@ -5,8 +5,9 @@ if (typeof navigator.standalone === 'boolean' && top === self) {
   Object.defineProperty(window, 'scrollY', { configurable: true, get: () => B.scrollTop });
   const outer = window.scrollTo.bind(window);
   window.scrollTo = (...a) => B.scrollTo(...a); window.scrollBy = (...a) => B.scrollBy(...a);
-  // A pull that can't scroll anything further is stopped, or iPhone moves the whole page, menu and all, and leaves it there
-  let from = null; const room = (el, up) => { for (; el && el !== R; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) { if (up ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) return true; if (el.matches('dialog,textarea,#talks *')) return false; } return false; };
+  // <body> keeps its own bounce at both ends. Only a pull on something that can't scroll (the menu, a short dialog) is stopped, or iPhone moves the whole page, menu and all
+  let from = null; const scrolls = el => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+  const room = (el, up) => { if (!el.closest?.('nav,dialog,#talks')) return true; for (; el && el !== B; el = el.parentElement) if (scrolls(el) && (getComputedStyle(el).overscrollBehaviorY !== 'auto' || (up ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0))) return true; return false; };
   addEventListener('touchstart', e => { from = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, el: e.target, on: null } : null; }, { passive: true });
   for (const e of ['touchend', 'touchcancel']) addEventListener(e, () => { from = null; }, { passive: true });
   addEventListener('touchmove', e => {
@@ -17,18 +18,25 @@ if (typeof navigator.standalone === 'boolean' && top === self) {
   const wide = el => { for (; el && el !== B; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; return false; };
   // Some iPhones lay a Home Screen app out in the full height of the screen but start it below the status bar, so the bottom hangs over the edge.
   // --cut is how much; everything at the bottom is lifted by it (index.html). Not measured while the keyboard is up.
-  if (navigator.standalone) {
-    R.classList.add('home'); const probe = document.createElement('i'); probe.style.cssText = 'position:fixed;visibility:hidden;height:env(safe-area-inset-top,0px)'; R.append(probe);
-    let lift = 0, wait; const put = v => R.style.setProperty('--cut', (lift = v) + 'px'), typing = () => document.activeElement?.matches('input:not([type=checkbox],[type=radio],[type=range]),textarea,select');
-    const cut = () => {
-      if (typing() || from) return; const h = R.clientHeight, d = h - innerHeight, up = innerWidth < h && h >= screen.height; if (d > 0 && d < 90) return put(d);
-      if (d || !up) return put(0); const top = lift || probe.offsetHeight; if (!top) return;
-      put(top); outer(0, -top); // still loading, or the keyboard left the page pushed up: back under the status bar
-    };
-    const soon = () => { clearTimeout(wait); wait = setTimeout(cut, 150); };
-    cut(); for (const e of ['resize', 'pageshow', 'focusout', 'orientationchange', 'touchend', 'touchcancel']) addEventListener(e, soon, { passive: true });
-    document.addEventListener('visibilitychange', soon); visualViewport.addEventListener('resize', soon); visualViewport.addEventListener('scroll', soon); setTimeout(cut, 800);
-  }
+  // The page around <body> rests one point below its own top. A tap on the clock takes it to the top, and that is how we know to scroll <body> up.
+  // --rest is that one point, so both positions look the same. iPhone holds the page at the top for almost two seconds after the tap; only then it goes back.
+  const home = navigator.standalone, probe = document.createElement('i'); probe.style.cssText = 'position:fixed;visibility:hidden;height:env(safe-area-inset-top,0px)'; R.append(probe); R.classList.toggle('home', home);
+  let lift = 0, wait, quiet = 0, held = 0; const put = (v, rest = 0) => { lift = v; R.style.setProperty('--cut', v - rest + 'px'); R.style.setProperty('--rest', rest + 'px'); }, hush = t => { quiet = Math.max(quiet, performance.now() + t); }, typing = () => document.activeElement?.matches('input:not([type=checkbox],[type=radio],[type=range]),textarea,select');
+  const cut = () => {
+    if (typing() || from) return; if (performance.now() < held) { clearTimeout(wait); wait = setTimeout(cut, held - performance.now() + 20); return; } const h = R.clientHeight, d = h - innerHeight, T = probe.offsetHeight, up = home && innerWidth < h && h >= screen.height;
+    if (lift && d === lift - 1) return; // at rest
+    if (home && d > 0 && d < 90) { put(Math.abs(d - T) < 3 ? T : d); try { localStorage['sl-cut'] = lift; } catch {} } else if (d || !up) put(0); else if (lift || T) put(lift || T); else return; // not known yet: moving the page now would slide it under the status bar. Or still loading, or the keyboard left the page pushed up
+    if (lift || window.pageYOffset !== 1) { hush(200); if (lift) put(lift, 1); outer(0, lift ? 1 - lift : 1); }
+  };
+  const soon = () => { clearTimeout(wait); wait = setTimeout(cut, 150); }, shift = () => { hush(900); soon(); };
+  const clock = () => {
+    if (from || performance.now() < Math.max(quiet, held) || typing() || document.querySelector('dialog[open],#talks:not([hidden])') || (lift ? R.clientHeight - innerHeight < lift : window.pageYOffset > 0)) return;
+    held = performance.now() + 2200; if (lift) put(lift); B.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }); cut();
+  };
+  try { if (home && innerWidth < R.clientHeight && R.clientHeight >= screen.height) put(+localStorage['sl-cut'] || 0); } catch {} // from last time, so the menu is right from the first moment
+  cut(); for (const e of ['resize', 'touchend', 'touchcancel']) addEventListener(e, soon, { passive: true });
+  for (const e of ['pageshow', 'focusin', 'focusout', 'orientationchange']) addEventListener(e, shift); document.addEventListener('visibilitychange', shift);
+  addEventListener('scroll', e => { if (e.target === document) { clock(); soon(); } }, { passive: true }); for (const e of ['resize', 'scroll']) visualViewport.addEventListener(e, () => { clock(); if (home && !lift) cut(); soon(); }); for (const t of [400, 800, 1600, 3000]) setTimeout(cut, t); new ResizeObserver(soon).observe(probe);
 }
 // Playing with the jar. Nothing here touches the plan or the saved data.
 // Tap: it wobbles. Three taps: the starter collapses, then grows back. Hold and shake for two seconds: it boils over.
