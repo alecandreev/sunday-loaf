@@ -37,7 +37,7 @@
     return Math.max(10, Math.min(35, K + J.T - then));
   }
   // The feed that is in the jar now. After an early reading the jar goes from that temperature to its usual one (most of the way in three hours, an estimate). Given as the one even temperature that takes just as long
-  const isEarly = (J, f) => !!(J?.early && f && J.t >= f.t - 60e3 && J.t - f.t < H);
+  const isEarly = (J, f) => !!(J?.early && f && J.t - f.t < H && f.t - J.t < (J.pre ? 3 * H : 60e3)); // `pre`: measured after the flour and water went in, but before the feed was logged
   function jarFor(s, now, f) {
     const T = jarAt(s, now, f ? f.t : now), J = s.jar; if (!isEarly(J, f)) return T;
     const p = kit(s).peak(ratioOf(f), T); let need = p, h = 0; for (; need > 0 && h < 200; h += .1) need -= .1 * 2 ** ((warm(T + (J.T - T) * Math.exp(-h / 1.5)) - warm(T)) / 8);
@@ -59,20 +59,21 @@
 
   // How fast this baker's own starter is next to the model: 1 = the same, 1.2 = a fifth slower. Learned from what the jar looked like in step 1 (settings.pace)
   const paceOf = s => Math.max(.6, Math.min(1.7, s?.pace || 1));
-  // Strong enough for a dough from .9 of the way to its peak (doubled) until 1.6 times that long, 4 to 6 hours after the peak in most kitchens. Best before it sinks much
-  const UP = .9, BEST = 1.3, LAST = 1.6, AIM = 1.17; // a feed is sized so the top comes at most a sixth before the dough is mixed
+  // It works for a dough from .9 of the way to its peak (doubled) until 1.6 times that long, 4 to 6 hours after the peak in most kitchens: the limits of the plan.
+  // But it is at its best at the peak, an hour to each side (The Sourdough Journey), and that is what the baker is told. SUNK: from here it has visibly fallen
+  const UP = .9, SUNK = 1.3, LAST = 1.6, AIM = .5; // a feed is sized so the top comes at most half an hour before the dough is mixed, when it can
   const ratioOf = f => f && f.kept ? Math.max(1, Math.min(5, f.flour / f.kept)) : 3;
   function ready(st, s, now) {
     const f = st.feed; if (!f || f.guess || st.loc !== 'counter') return null;
     const p = kit(s).peak(ratioOf(f), jarFor(s, now, f)) * H;
-    return { fed: f.t, p, from: f.t + UP * p, best: f.t + BEST * p, to: f.t + LAST * p };
+    return { fed: f.t, p, best: f.t + p, from: f.t + p - Math.min(H, .15 * p), to: f.t + p + H, last: f.t + LAST * p };
   }
   // What was seen in the jar moves the pace most of the way to what fits: 'early' not doubled yet, 'up' doubled, 'sunk' risen and fallen again
   function learn(s, st, now, saw) {
     const w = ready(st, s, now); if (!w) return null; const h = now - w.fed, was = paceOf(s); let k = 1; if (h < H || h > 2.5 * w.p) return null; // too soon or too late to tell anything
     if (saw === 'early' && h > UP * w.p) k = (h + H) / (UP * w.p);
     if (saw === 'up' && h < UP * w.p) k = h / (UP * w.p);
-    if (saw === 'sunk' && h < BEST * w.p) k = h / (BEST * w.p);
+    if (saw === 'sunk' && h < SUNK * w.p) k = h / (SUNK * w.p);
     return Math.max(.6, Math.min(1.7, Math.round(was * k ** .7 * 100) / 100));
   }
 
@@ -90,11 +91,20 @@
       return { ...f, seed, add, water, r: Math.min(5, add / seed), total: seed + add + water };
     };
     const pick = (h, T, max = 5) => { let r = 1; for (let i = 2; i <= max; i++) if (pk(i, T) <= h) r = i; return r; };
-    // The feed for a dough that is mixed `h` hours later: enough for the dough and 40 g to go on with, and no more flour than that when it still tops close to the mixing, and what is left can make the next one
+    // The feed for a dough that is mixed `h` hours later: enough for the dough and 40 g to go on with, at its top when the dough is mixed, and what is left can make the next one.
+    // Never more flour than that takes: the smallest one that tops at most AIM before, or else the one that tops latest
     const forDough = (need, h, T) => {
-      const f = feedOf(Math.ceil((need + 40) / (1 + (1 + hy) * pick(h, T)) / 5) * 5, pick(h, T));
-      for (let add = f.seed; add < f.add; add += 5) { const q = feedOf(f.seed, add / f.seed); if (q.total >= need + 40 && afterDough(q.total, need) * (1 + (1 + hy) * 5) >= need + 40 && h <= AIM * pk(q.r, T)) return { ...q, add }; }
-      return f;
+      let best = null; const least = Math.max(0, h - pk(5, T) - AIM), per = 1 + hy;
+      for (let seed = 15; seed <= Math.max(15, need + 45); seed += 5) {
+        if (best && best.off <= least + .01 && seed * (1 + per) >= best.q.total) break; // no other seed can be smaller
+        for (let add = Math.max(seed, Math.floor((need + 40 - seed) / per / 5) * 5); add <= 5 * seed; add += 5) {
+          const q = feedOf(seed, add / seed), top = pk(q.r, T); if (add > seed && top > h) break;
+          if (q.total < need + 40 || afterDough(q.total, need) * (1 + (1 + hy) * 5) < need + 40) continue;
+          const off = Math.max(0, h - top - AIM); if (!best || off < best.off - .01 || off < best.off + .01 && q.total < best.q.total) best = { q: { ...q, add }, off };
+          if (!off) break;
+        }
+      }
+      return best.q;
     };
     return { hy, peak: pk, feedOf, fit, forDough, pickRatio: pick };
   };
@@ -114,10 +124,10 @@
   const starterPct = (K, eve) => eve ? (K > 24 ? 5 : K > 22 ? 10 : K > 20 ? 20 : K > 17.5 ? 30 : 40) : K > 22 ? 10 : 20;
   const isEve = s => s.mix === 'evening', mixHour = s => isEve(s) ? s.mixEve ?? 21 : s.morning;
   // The only time that is chosen is when the dough is mixed. The feed before it follows by itself: around 21:00 the evening before, or 8:00 the
-  // same morning for an evening dough. Earlier or later when the kitchen's temperature asks for it: `lo` hours to rise at least, `hi` before it has sunk.
+  // same morning for an evening dough. Earlier or later when the jar's temperature asks for it: `lo` hours to rise at least, `hi` so that its top is at most an hour before.
   function times(s, T) {
     const eve = isEve(s), mix = mixHour(s), m = eve ? mix : 24 + mix, [first, last] = eve ? [5, 12] : [15, 23], k = kit(s);
-    const lo = Math.min(m - first, Math.max(m - last, Math.ceil(Math.max(eve ? 9 : 8, .9 * k.peak(1, T))))), hi = Math.max(lo, Math.min(14, m - first, Math.floor(1.6 * k.peak(5, T))));
+    const lo = Math.min(m - first, Math.max(m - last, Math.ceil(Math.max(eve ? 9 : 8, .9 * k.peak(1, T))))), hi = Math.max(lo, Math.min(14, m - first, Math.floor(k.peak(5, T) + 1)));
     const gap = Math.max(lo, Math.min(hi, eve ? mix - 8 : m - 21));
     return { eve, mix, feed: m - gap, gap, lo, hi, first, last };
   }
