@@ -60,7 +60,7 @@
   // How fast this baker's own starter is next to the model: 1 = the same, 1.2 = a fifth slower. Learned from what the jar looked like in step 1 (settings.pace)
   const paceOf = s => Math.max(.6, Math.min(1.7, s?.pace || 1));
   // Strong enough for a dough from .9 of the way to its peak (doubled) until 1.6 times that long, 4 to 6 hours after the peak in most kitchens. Best before it sinks much
-  const UP = .9, BEST = 1.3, LAST = 1.6;
+  const UP = .9, BEST = 1.3, LAST = 1.6, AIM = 1.17; // a feed is sized so the top comes at most a sixth before the dough is mixed
   const ratioOf = f => f && f.kept ? Math.max(1, Math.min(5, f.flour / f.kept)) : 3;
   function ready(st, s, now) {
     const f = st.feed; if (!f || f.guess || st.loc !== 'counter') return null;
@@ -80,8 +80,8 @@
   const hyd = s => s && s.type === 'stiff' ? .5 : 1;
   const kit = s => {
     const hy = hyd(s), slow = (hy < 1 ? 1.25 : 1) * paceOf(s), pk = (r, T, cold) => peak(r, T, cold) * slow;
-    // Never ask to keep less than 20 g: smaller amounts are hard to weigh. `exact` is for when there is no more in the jar
-    const feedOf = (seed, r, exact) => (seed = exact ? seed : Math.max(20, seed), { seed, r, add: seed * r, water: Math.round(seed * r * hy), total: Math.round(seed * (1 + (1 + hy) * r)) });
+    // Never ask to keep less than 15 g: smaller amounts are hard to weigh. `exact` is for when there is no more in the jar
+    const feedOf = (seed, r, exact) => (seed = exact ? seed : Math.max(15, seed), { seed, r, add: seed * r, water: Math.round(seed * r * hy), total: Math.round(seed * (1 + (1 + hy) * r)) });
     // The same feed, but at least `min` g in all, and from no more starter than there is (`have`)
     const fit = (f, min, have) => {
       if (f.total < min) f = { ...f, ...feedOf(Math.ceil(min / (1 + (1 + hy) * f.r) / 5) * 5, f.r) };
@@ -90,10 +90,10 @@
       return { ...f, seed, add, water, r: Math.min(5, add / seed), total: seed + add + water };
     };
     const pick = (h, T, max = 5) => { let r = 1; for (let i = 2; i <= max; i++) if (pk(i, T) <= h) r = i; return r; };
-    // The feed for a dough that is mixed `h` hours later: enough for the dough and 40 g to go on with, and no more flour than that when the starter is still at its best by then, and what is left can make the next one
+    // The feed for a dough that is mixed `h` hours later: enough for the dough and 40 g to go on with, and no more flour than that when it still tops close to the mixing, and what is left can make the next one
     const forDough = (need, h, T) => {
       const f = feedOf(Math.ceil((need + 40) / (1 + (1 + hy) * pick(h, T)) / 5) * 5, pick(h, T));
-      for (let add = f.seed; add < f.add; add += 5) { const q = feedOf(f.seed, add / f.seed); if (q.total >= need + 40 && afterDough(q.total, need) * (1 + (1 + hy) * 5) >= need + 40 && h <= BEST * pk(q.r, T)) return { ...q, add }; }
+      for (let add = f.seed; add < f.add; add += 5) { const q = feedOf(f.seed, add / f.seed); if (q.total >= need + 40 && afterDough(q.total, need) * (1 + (1 + hy) * 5) >= need + 40 && h <= AIM * pk(q.r, T)) return { ...q, add }; }
       return f;
     };
     return { hy, peak: pk, feedOf, fit, forDough, pickRatio: pick };

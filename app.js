@@ -124,8 +124,8 @@ const line = x => x.seed ? `${mix(x)[0].toUpperCase() + mix(x).slice(1)}. Makes 
 
 // The hours in which the feed before a dough still fits the time the dough is mixed: late enough not to have sunk much, early enough to have risen
 function feedRange(p, x) {
-  const m = p.steps.find(s => s.kind === 'mix' && s.t > x.t), H1 = t => Math.ceil(t / H) * H; if (!m) return '';
-  const a = Math.max(H1(now()), H1(m.t - 1.35 * E.kitPeak(S, 5, p.T) * H), E.at(x.t, 5)), z = Math.min(Math.floor((m.t - E.times(S, p.T).lo * H) / H) * H, E.at(x.t, 23));
+  const m = p.steps.find(s => s.kind === 'mix' && s.t > x.t), pk = E.kitPeak(S, x.r, p.T) * H, H1 = t => Math.ceil(t / H) * H; if (!m) return '';
+  const a = Math.max(H1(now()), H1(m.t - 1.5 * pk), E.at(x.t, 5)), z = Math.min(Math.floor((m.t - Math.max(E.times(S, p.T).lo * H, .9 * pk)) / H) * H, E.at(x.t, 23));
   return z - a >= 2 * H ? `Not home then? Any time from ${hm(a)} to ${hm(z)} works.` : '';
 }
 // The jar, drawn picture by picture (art/jar0-15.webp): 0-4 more and more risen, 6 fallen with streaks on the glass, 10 just starting to sink.
@@ -140,12 +140,14 @@ function jar(a, fridge, label) {
 // ---------- starter side
 const topUp = p => Math.ceil(Math.max(50, p.need + 30 - p.short, p.short * 2) / (1 + E.hyd(S)) / 5) * 5, wet = f => Math.round(f * E.hyd(S));
 const grams = x => x.seed ? `<div class="grams"><div><b>${x.seed} g</b><span>keep</span></div><div><b>${x.add} g</b><span>add flour</span></div><div><b>${x.water} g</b><span>add water</span></div></div>` : '';
+// A warm jar gets cold water so it doesn't top too early in the night, a cooler one lukewarm water to get going
+const tip = (p, x) => x.seed ? `<p>Use ${p.T >= 24 && !x.quick && x.kind !== 'out' ? 'cold tap water' : 'lukewarm water, 24 to 25 °C'}. Rest the lid loosely on the jar, so the top doesn’t dry out.</p>` : '';
 const few = (st, x) => st.jar == null || !x.seed || st.jar - x.seed >= 10 ? '' : `If you have less than ${x.seed} g, use all of it. The flour and water stay the same.`;
 const day0 = t => `${long(near(t))} at ${hm(near(t))}`;
 // The plan as it is once the starter for this dough is taken out of the jar
 const planAfter = g => E.plan([...EV, { id: '~u', kind: 'used', g, t: now() }], eff(), now());
 // Step 1: when the starter was fed, when it is strong enough for this dough, and what it looks like. The answer teaches the app how fast this starter is (engine.js, learn)
-const refeed = () => { const hy = E.hyd(S), need = BK.a.starter, seed = Math.max(20, Math.ceil((need + 30) / (2 + hy) / 5) * 5); return { seed, add: seed, water: Math.round(seed * hy) }; };
+const refeed = () => { const hy = E.hyd(S), need = BK.a.starter, seed = Math.max(15, Math.ceil((need + 30) / (2 + hy) / 5) * 5); return { seed, add: seed, water: Math.round(seed * hy) }; };
 const seen = st => BK.saw && !(st.feed?.t > BK.saw.t) ? BK.saw.k : null;
 function starterBox() {
   const n = now(), st = E.derive(EV, n), w = E.ready(st, S, n), f = st.feed, look = seen(st); let x = '';
@@ -168,10 +170,10 @@ function saw(k, L) {
 function restOf() {
   const u = BK.logged && EV.find(e => e.id === BK.usedId), p = BK.logged ? E.plan(EV, eff(), now()) : planAfter(BK.a.starter), { st } = p, x = p.steps[0], fed = u && st.feed && st.feed.t > u.t, g = few(st, x || {});
   const feed = `${grams(x || {})}${g ? `<p class="soft small">${g}</p>` : ''}`, left = st.jar >= 5 ? `, about ${Math.round(st.jar)} g` : '';
-  if (!st.loc || !x) return { do: ['Keep at least 20 g in the jar', 'Feed it with flour and water'], body: '' };
+  if (!st.loc || !x) return { do: ['Keep at least 15 g in the jar', 'Feed it with flour and water'], body: '' };
   if (st.loc === 'fridge') return { do: ['The jar stays in the fridge', p.paused ? 'No feed now' : `No feed now. Take it out ${day0(x.t)}`], body: '' };
   if (fed) return { do: [`You fed it at ${hm(st.feed.t)}`, x.kind.startsWith('fridge') ? `Put it in the fridge when you see small bubbles, around ${hm(near(x.t))}` : 'Nothing more to do now'], body: '' };
-  if (x.seed && x.now) return { do: [`Feed what is left in the jar${left}`, p.steps[1]?.kind.startsWith('fridge') ? `Then in the fridge when you see small bubbles, around ${hm(near(p.steps[1].t))}` : 'Then leave it on the counter'], label: 'The feed', body: `${feed}${BK.logged ? '<div class="row"><button data-a="dlg:feed">I fed it</button></div>' : ''}` };
+  if (x.seed && x.now) return { do: [`Feed what is left in the jar${left}`, p.steps[1]?.kind.startsWith('fridge') ? `Then in the fridge when you see small bubbles, around ${hm(near(p.steps[1].t))}` : 'Then leave it on the counter'], label: 'The feed', body: `${feed}${tip(p, x)}${BK.logged ? '<div class="row"><button data-a="dlg:feed">I fed it</button></div>' : ''}` };
   if (x.seed) return { do: [`Leave what is left in the jar${left}`, 'No feed now'], label: `Feed it ${day0(x.t)}`, body: feed };
   return { do: ['Leave what is left in the jar', 'No feed now'], body: '' };
 }
@@ -192,7 +194,7 @@ function nowCard(p) {
     const ask = ['out', 'feed', 'build', 'after', 'after2'].includes(k), no = ask && S.notFed >= Math.max(x.due - .5 * H, st.feed ? st.feed.t : 0) && n - S.notFed < 12 * H;
     if (no) why = `<b>Not fed yet, noted at ${hm(S.notFed)}.</b> Tell me when you have, and the plan moves with you.`;
     if (ask && !no) btn += k === 'build' ? B('once', 'Not now', 'ghost') : B('notfed', 'I haven’t fed it', 'ghost');
-    return { h: ttl(x), body: grams(x) + (few(st, x) ? `<p>${few(st, x)}</p>` : '') + (why ? `<p>${why}</p>` : ''), btn: btn + (k === 'mix' ? (p.short != null ? '' : B('dlg:feed', 'I fed it', 'ghost')) : k === 'fridge' ? B('stay:counter', 'Keep it out', 'ghost') : '') };
+    return { h: ttl(x), body: grams(x) + (few(st, x) ? `<p>${few(st, x)}</p>` : '') + tip(p, x) + (why ? `<p>${why}</p>` : ''), btn: btn + (k === 'mix' ? (p.short != null ? '' : B('dlg:feed', 'I fed it', 'ghost')) : k === 'fridge' ? B('stay:counter', 'Keep it out', 'ghost') : '') };
   }
   const when = `${long(x.t)} at ${hm(near(x.t))}`;
   if (st.loc === 'fridge') return { h: 'Leave it in the fridge', body: `<p>Nothing to do. Take it out <b>${when}</b> to have bread on ${new Date(p.day).toLocaleDateString('en-GB', { weekday: 'long' })}.</p>`, btn: '' };
@@ -200,7 +202,7 @@ function nowCard(p) {
   // Just fed, or the next thing isn't a feed: nothing to log now. A mistake is put right in the diary
   const fresh = !x.seed || (st.feed && !st.usedSince && age < 4);
   const w = st.usedSince && x.seed ? 'No feed right now' : { mix: E.activity(st, p.T, n, S).f > 1.25 ? 'Leave it on the counter' : 'Let it rise', fridge: 'Let it wake up a little', build: 'Leave it on the counter', feed: 'Leave it on the counter' }[x.kind] || 'Leave it for now';
-  return { h: w, body: x.seed ? `<p><b>Next feed ${when}</b></p>${grams(x)}${st.usedSince && few(st, x) ? `<p>${few(st, x)}</p>` : ''}${range ? `<p>${range}</p>` : ''}` : `<p>Next: <b>${ttl(x)[0].toLowerCase() + ttl(x).slice(1)}, ${when}</b></p>`, btn: (fresh ? '' : B('dlg:feed', 'I fed it', 'ghost')) + (x.kind === 'build' ? B('once', 'Pick another time', 'ghost') : '') };
+  return { h: w, body: x.seed ? `<p><b>Next feed ${when}</b></p>${grams(x)}${st.usedSince && few(st, x) ? `<p>${few(st, x)}</p>` : ''}${tip(p, x)}${range ? `<p>${range}</p>` : ''}` : `<p>Next: <b>${ttl(x)[0].toLowerCase() + ttl(x).slice(1)}, ${when}</b></p>`, btn: (fresh ? '' : B('dlg:feed', 'I fed it', 'ghost')) + (x.kind === 'build' ? B('once', 'Pick another time', 'ghost') : '') };
 }
 const EVT = e => e.kind === 'feed' ? (e.kept != null && e.flour != null ? `Fed: kept ${+e.kept} g, added ${+e.flour} g flour, ${+e.water} g water` : e.flour != null && e.water != null ? `Fed: added ${+e.flour} g flour, ${+e.water} g water` : 'Fed, amounts not noted') : e.kind === 'start' ? `Started here${e.g ? ` with ${+e.g} g` : ''}, ${e.loc === 'fridge' ? 'in the fridge' : 'on the counter'}${e.guess ? ', last feed unknown' : ''}` : e.kind === 'in' ? 'Into the fridge' : e.kind === 'out' ? 'Out of the fridge' : `Used ${+e.g} g for dough`;
 
@@ -1384,7 +1386,7 @@ function acc(a, k) {
 
 // ---------- a new version comes by itself, on the website. stamp.sh writes BUILD here and in index.html at every commit.
 // The page is only reloaded when nothing can be lost: no timer that this page must ring, nothing half written, open or unsaved
-const BUILD = 'a4efc922beb7', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
+const BUILD = 'f5c384f76a41', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
 for (const t of ['pointerdown', 'keydown', 'input']) document.addEventListener(t, () => touched = now(), true);
 document.addEventListener('click', e => { if (e.target.type === 'file') touched = now() + 3 * 60e3; }, true); // the camera hides the page: coming back with a photo is not a quiet moment
 const calm = back => ready && !gate && (EV.length || who) && !running().some(x => !x.q) && !alarm && !trial && !$('dlg').open && !sheet && !reacts && !press && !pend && !still && !leaving && !queued && !$('toast').innerHTML && !(who && !synced)
