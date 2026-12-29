@@ -156,7 +156,7 @@ function starterBox() {
     if (gap > 22 && gap < 72) x += say('gap', `It waited ${Math.round(gap)} hours for that feed`, 'A hungry starter can be slow afterwards. Be sure it has doubled before you use it.');
   }
   x += `<div><b>How does it look?</b><div class="looks">${[['early', 'Not doubled yet'], ['up', 'It has doubled'], ['sunk', 'It has sunk again']].map(([k, t]) => `<button data-a="saw:${k}" aria-pressed="${look === k}">${t}</button>`).join('')}</div></div>`;
-  if (look === 'sunk') { const r = refeed(), t = n + .9 * E.kitPeak(S, 1, E.kitchen(S, n)) * H; x += `<div class="letter"><b>Feed it first</b>${grams(r)}<p>Ready for dough around ${when(t)}. Can’t wait? Use it now, and give the dough more time to rise.</p><div class="row"><button data-a="feednow">I fed it</button></div></div>`; }
+  if (look === 'sunk') { const r = refeed(), t = n + .9 * E.kitPeak(S, 1, E.jarAt(S, n)) * H; x += `<div class="letter"><b>Feed it first</b>${grams(r)}<p>Ready for dough around ${when(t)}. Can’t wait? Use it now, and give the dough more time to rise.</p><div class="row"><button data-a="feednow">I fed it</button></div></div>`; }
   return x;
 }
 function saw(k, L) {
@@ -273,6 +273,19 @@ function starter() {
   if (!pend) return starterPage(); const ev = EV; EV = [...EV, pend.ev];
   try { return starterPage(); } finally { EV = ev; }
 }
+// How warm the starter is. It decides how fast it rises, and so when to feed it and when to mix
+function jarRow(p) {
+  if (p.st.loc !== 'counter') return ''; const J = S.jar, T = deg(E.jarAt(S, now())), w = J && E.steady(S), early = E.isEarly(J, p.st.feed), at = t => `${dayDiff(t) ? dname(t) : 'today'} at ${hm(t)}`;
+  return `<div class="set jart"><div><b>Starter temperature</b><br><span class="small">${early ? `${deg(J.T)} just after the feed` : !w ? `Counted as ${T}, like the kitchen` : deg(w.T) === T ? `${T}, measured ${at(w.t)}` : `About ${T} now. It was ${deg(w.T)} on ${pday(w.t)}`}</span></div><button class="ghost" data-a="dlg:jar">${J ? 'Change' : 'Add'}</button></div>`;
+}
+function saveJar(v) {
+  const n = now(), T = Math.round(parseFloat(String(v).replace(',', '.')) * 2) / 2, f = E.derive(EV, n).feed, was = { jar: S.jar || null, pace: S.pace || null }; if (!(T >= 10 && T <= 35)) return 'Write a temperature between 10 and 35.';
+  const early = !!f && !f.guess && f.kind === 'feed' && n - f.t < H, prev = S.jar && E.steady(S) || null, jar = early ? { T, t: n, early, was: prev } : { T, t: n };
+  // A starter that was learned to be slow may just have been cold: what the temperature explains is taken out of the pace, never past normal
+  let pace = E.paceOf(S); if (!early && pace !== 1) { const k = 2 ** ((T - E.jarAt(S, n)) / 8); pace = pace > 1 ? Math.max(1, Math.min(pace, pace * k)) : Math.min(1, Math.max(pace, pace * k)); }
+  closeDlg(); saveS({ jar, ...(was.pace ? { pace: pace === 1 ? null : Math.round(pace * 100) / 100 } : {}) }); jarTold(`${deg(T)} saved`, was);
+}
+const jarTold = (t, was) => { const n = now(), w = E.ready(E.derive(EV, n), S, n); toast(`${t}.${w && n < w.from ? ` Ready for dough from ${when(w.from)}` : ' The times follow it'}`, () => saveS(was)); };
 function starterPage() {
   const n = now(), p = E.plan(EV, eff(), n), a = E.activity(p.st, p.T, n, S), c = nowCard(p), tm = p.steps.filter(x => dayDiff(x.t) === 1), est = E.kitchen({ ...S, temp: null }, n);
   if (!p.st.loc) return setup();
@@ -289,12 +302,12 @@ function starterPage() {
   const off = back.day < p.day && back.m0 > n;
   const skip = p.paused ? '<h2>Next bread</h2><p class="soft">Paused while the starter is in the fridge</p>' : `<h2>Next bread</h2><p>Mix the dough ${long(p.mixAt)} at ${hm(near(p.mixAt))}${S.once?.day === E.ymd(p.m0) ? ', only this time' : ''}</p>${p.daily ? manyRow() : ''}<div class="row acts"><button data-a="once">Change time</button><button data-a="skip">Skip it</button>${off ? `<button data-a="noskip:${E.ymd(back.day)}">Don’t skip ${long(back.m0)}</button>` : ''}</div>`;
   const row = (x, only) => `<li class="${x.kind === 'bake' ? 'bread' : ''}"><time>${only === true ? (x.kind === 'bake' ? bakeTime(x) : hm(near(x.t))) : `${dname(near(x.t))}<br><span class="soft small">${x.kind === 'bake' ? '' : hm(near(x.t))}</span>`}</time><div><b>${ttl(x)}</b><br><span class="soft">${line(x)}</span></div></li>`;
-  return `<div class="hero"><div class="in">${p.st.loc ? `<div class="where" role="group" aria-label="Where the starter is">${[['counter', 'On the counter'], ['fridge', 'In the fridge']].map(([k, t]) => `<button data-a="loc:${k}" aria-pressed="${p.st.loc === k}"${pend?.k === k ? ' data-wait' : ''}>${t}</button>`).join('')}</div>` : ''}<div class="say"><h1>${c.h}</h1><p class="small">${esc(a.text)}${a.win && !a.low && n < a.win.to ? n < a.win.from ? `.<br>Ready for dough from ${fromTo(a.win.from, a.win.to)}` : `.<br>Ready for dough until ${when(a.win.to)}` : ''}</p></div>${jar(a, p.st.loc === 'fridge', a.fedAt ? `fed ${dayDiff(a.fedAt) ? new Date(a.fedAt).toLocaleDateString('en-GB', { weekday: 'short' }) : hm(a.fedAt)}` : '')}<div class="wide">${c.body}${c.btn ? `<div class="row acts">${c.btn}</div>` : ''}</div></div></div>
+  return `<div class="hero"><div class="in">${p.st.loc ? `<div class="where" role="group" aria-label="Where the starter is">${[['counter', 'On the counter'], ['fridge', 'In the fridge']].map(([k, t]) => `<button data-a="loc:${k}" aria-pressed="${p.st.loc === k}"${pend?.k === k ? ' data-wait' : ''}>${t}</button>`).join('')}</div>` : ''}<div class="say"><h1>${c.h}</h1><p class="small">${esc(a.text)}${a.win && !a.low && n < a.win.to ? n < a.win.from ? `.<br>Ready for dough from ${fromTo(a.win.from, a.win.to)}` : `.<br>Ready for dough until ${when(a.win.to)}` : ''}</p></div>${jar(a, p.st.loc === 'fridge', a.fedAt ? `fed ${dayDiff(a.fedAt) ? new Date(a.fedAt).toLocaleDateString('en-GB', { weekday: 'short' }) : hm(a.fedAt)}` : '')}<div class="wide">${c.body}${c.btn ? `<div class="row acts">${c.btn}</div>` : ''}${jarRow(p)}</div></div></div>
   ${SLOTS.some(k => BKS[k]) ? `<section class="band"><div class="in"><h2>${SLOTS.filter(k => BKS[k]).length > 1 ? 'Your breads' : 'Your bread'}</h2><div class="cards">${SLOTS.filter(live).map(k => `<div class="set"><div><b>${breadBox(BKS[k])}</b><br><span class="soft">${breadLine(BKS[k])}</span></div><button data-a="bake:${k}">${bakeNow(BKS[k]) ? 'Bake it' : 'Continue'}</button></div>`).join('')}${keptRows()}</div>${freeSlot() ? '<button data-a="another">Start a new recipe</button>' : ''}</div></section>` : ''}${p.st.loc ? `<section><div class="in">${skip}</div></section>${p.paused ? '' : `<section><div class="in"><div class="pages"><div class="paper"><h2>Plan</h2>${td.length ? `<h3>Today<span>${pday(n)}</span></h3><ul class="tl">${td.map(x => row(x, true)).join('').replace(GRAMS, '$1\u00a0g')}</ul>` : ''}${tm.length || breadTm() ? `<h3>Tomorrow<span>${pday(n + DAY)}</span></h3><ul class="tl">${breadTm() ? `<li class="bread"><time>${SLOTS.some(k => BKS[k]?.eve && BKS[k].mode === 'night') ? 'Evening' : todayAt(n + DAY)}</time><div><b>Bake today’s bread</b><br><span class="soft">${bakeSpan()}</span></div></li>` : ''}${tm.map(x => row(x, true)).join('').replace(GRAMS, '$1\u00a0g')}</ul>` : ''}${later}</div></div></div></section>`}` : ''}
   ${saveOnline()}<section><div class="in">
-  ${fold('set', 'Settings', `${p.paused ? 'Baking is paused' : `Baking ${daysText(E.bakeDays(S))}`}, kitchen ${deg(p.T)}`, `
+  ${fold('set', 'Settings', `${p.paused ? 'Baking is paused' : `Baking ${daysText(E.bakeDays(S))}`}, kitchen ${deg(p.K)}`, `
    <div class="gbox">${group('Starter and kitchen', `<div class="set"><div><b>Starter</b><br><span class="soft small">Stiff has half as much water</span></div>${seg('type', [['regular', 'Regular'], ['stiff', 'Stiff']], S.type || 'regular')}</div>
-   <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.T === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : S.temp ? `Follows the season from your reading, ${deg(S.temp)} on ${new Date(S.tempAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Forget it</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.T))}</div>
+   <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.K === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : S.temp ? `Follows the season from your reading, ${deg(S.temp)} on ${new Date(S.tempAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Forget it</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.K))}</div>
    ${Math.abs(E.paceOf(S) - 1) >= .05 ? `<div class="set"><div><b>Rises ${S.pace > 1 ? 'slower' : 'faster'} than most</b><br><span class="soft small">Learned from what you saw in the jar. The times follow it</span></div><button data-a="unpace">Reset</button></div>` : ''}
    <div class="set"><div><b>Fridge</b><br><span class="soft small">Cold fermentation temperature</span></div>${stepper('fridge', deg(S.fridge))}</div>`)}</div>
    <div class="gbox">${group('Baking', `<div class="set"><div><b>I bake</b>${p.paused ? '<br><span class="soft small">Paused while the starter is in the fridge. It goes on when it’s back on the counter.</span>' : ''}</div>${dayPick('day', E.bakeDays(S))}</div>
@@ -334,7 +347,7 @@ function jarFor(g) { const j = E.plan(EV, eff(), now()).st.jar; return j == null
 function lastMix(p) {
   const e = p.st.feed; if (!e || p.st.loc !== 'counter' || p.st.usedSince) return null;
   const r = e.kept ? Math.max(1, Math.min(5, e.flour / e.kept)) : 3, eve = E.isEve(S), k = 1.6;
-  const max = Math.min(E.at(p.m0, eve ? 23 : 17), Math.floor((e.t / H + k * E.kitPeak(S, r, p.T)) * 2) / 2 * H), day = E.ymd(p.m0);
+  const max = Math.min(E.at(p.m0, eve ? 23 : 17), Math.floor((e.t / H + k * E.kitPeak(S, r, p.Tc)) * 2) / 2 * H), day = E.ymd(p.m0);
   // Never later than the plan goes along with: the evening before, it asks for another feed sooner than on the day itself
   let ok = null;
   for (let t = Math.ceil(odSteps(p)[1].t / (H / 2)) * H / 2; t <= max; t += H / 2) { const [f, m] = odSteps(E.plan(EV, { ...eff(), once: { day, feed: null, mix: t } }, now())); if (f || Math.abs(m.t - t) > .51 * H) break; ok = t; }
@@ -775,13 +788,13 @@ function open(kind, ev, vals) {
   const k = ev ? ev.kind : kind, v = vals || {}, val = (n, d) => esc(v[n] ?? d ?? '');
   const num = (n, l, d) => `<label>${l}<input id="f-${n}" name="${n}" type="number" inputmode="numeric" min="0" max="2000" step="1" value="${val(n, d)}"></label>`;
   draft = { kind, id: ev?.id };
-  const ask = kind === 'quit', tmp = kind === 'dough';
-  const title = ask ? 'Stop this bake?' : tmp ? 'How warm is the dough inside?' : ev ? { feed: 'Fed the starter', used: 'Used some starter', start: 'Where you started', in: 'Into the fridge', out: 'Out of the fridge' }[k] : k === 'feed' ? 'What did you feed it?' : 'How much did you use?';
+  const ask = kind === 'quit', tmp = kind === 'dough', jr = kind === 'jar';
+  const title = ask ? 'Stop this bake?' : tmp ? 'How warm is the dough inside?' : jr ? 'How warm is the starter?' : ev ? { feed: 'Fed the starter', used: 'Used some starter', start: 'Where you started', in: 'Into the fridge', out: 'Out of the fridge' }[k] : k === 'feed' ? 'What did you feed it?' : 'How much did you use?';
   // The heading takes the focus, so no keyboard or calendar opens until a field is tapped
   $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>${title}</h2>
-  ${ask ? '<p>Your ticks and timers for this bake are cleared. The starter log stays.</p>' : k === 'feed' ? `<div class="three">${num('kept', 'Kept (g)', sug.kept)}${num('flour', 'Flour (g)', sug.flour)}${num('water', 'Water (g)', sug.water)}</div>` : tmp ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="5" max="40" step="any" value="${val('T', BK.temps?.length ? BK.temps[BK.temps.length - 1].T : '')}"></label>` : k === 'used' || k === 'start' ? num('g', 'Starter (g)', ev ? ev.g : p.need) : ''}
-  ${ask ? '' : `<label>${k === 'start' ? 'Last fed' : 'When'}<input id="f-t" name="t" type="datetime-local" max="${dt(now() + 60e3)}" value="${val('t', ev ? dt(ev.t) : '')}">${ev ? '' : '<span class="soft small">Leave it empty for right now.</span>'}</label>`}<p id="err" class="small" style="color:var(--red)" role="alert"></p>
-  <div class="btns"><button class="go" type="submit" value="ok">${ask ? 'Stop the bake' : 'Save'}</button>${ev ? '<button type="button" class="bad" data-a="del">Delete</button>' : ''}${tmp && BK.temps?.length ? '<button type="button" class="bad" data-a="undough">Remove last</button>' : ''}<button type="button" data-a="close">Cancel</button></div></form>`;
+  ${ask ? '<p>Your ticks and timers for this bake are cleared. The starter log stays.</p>' : k === 'feed' ? `<div class="three">${num('kept', 'Kept (g)', sug.kept)}${num('flour', 'Flour (g)', sug.flour)}${num('water', 'Water (g)', sug.water)}</div>` : tmp ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="5" max="40" step="any" value="${val('T', BK.temps?.length ? BK.temps[BK.temps.length - 1].T : '')}"></label>` : jr ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="10" max="35" step="any"></label><p class="soft small">Best an hour or more after a feed. Right after one you mostly measure the water, so that only counts for that feed.</p>` : k === 'used' || k === 'start' ? num('g', 'Starter (g)', ev ? ev.g : p.need) : ''}
+  ${ask || jr ? '' : `<label>${k === 'start' ? 'Last fed' : 'When'}<input id="f-t" name="t" type="datetime-local" max="${dt(now() + 60e3)}" value="${val('t', ev ? dt(ev.t) : '')}">${ev ? '' : '<span class="soft small">Leave it empty for right now.</span>'}</label>`}<p id="err" class="small" style="color:var(--red)" role="alert"></p>
+  <div class="btns"><button class="go" type="submit" value="ok">${ask ? 'Stop the bake' : 'Save'}</button>${ev ? '<button type="button" class="bad" data-a="del">Delete</button>' : ''}${tmp && BK.temps?.length ? '<button type="button" class="bad" data-a="undough">Remove last</button>' : ''}${jr && S.jar ? '<button type="button" data-a="unjar">Same as the kitchen</button>' : ''}<button type="button" data-a="close">Cancel</button></div></form>`;
   if (!$('dlg').open) $('dlg').showModal();
   $('dlgt').focus({ preventScroll: true });
 }
@@ -796,6 +809,7 @@ $('dlg').addEventListener('submit', e => {
   const f = Object.fromEntries(new FormData(e.target)), old = draft.id && EV.find(x => x.id === draft.id), k = old ? old.kind : draft.kind, o = { kind: k };
   const t = f.t ? +new Date(f.t) : old ? old.t : now();
   if (!(t <= now() + 90e3)) return $('err').textContent = 'That time is in the future.';
+  if (draft.kind === 'jar') { const err = saveJar(f.T); if (err) $('err').textContent = err; return; }
   if (draft.kind === 'dough') { const err = reading(f.T, t); if (err) $('err').textContent = err; return; }
   for (const n of k === 'feed' ? ['kept', 'flour', 'water'] : k === 'used' || k === 'start' ? ['g'] : []) {
     if (f[n] === '') { if (k === 'used') return $('err').textContent = 'Write how many grams.'; o[n] = null; } else o[n] = Math.round(+f[n]);
@@ -860,6 +874,7 @@ document.addEventListener('click', e => {
   if (a === 'stay') saveS({ stay: k });
   if (a === 'set' && k === 'bl') resize(+v, BK.a.starter / BK.loaves); else if (a === 'set') { saveS({ [k]: k === 'loaves' ? +v : v, ...(k === 'mix' ? { once: null } : {}) }); }
   if (a === 'untemp') saveS({ temp: null });
+  if (a === 'unjar') { const was = { jar: S.jar }; closeDlg(); saveS({ jar: null }); jarTold('Counted as the kitchen', was); }
   if (a === 'unpace') saveS({ pace: null });
   if (a === 'saw') saw(k, L);
   if (a === 'feednow') { const f = refeed(); return open('feed', null, { kept: f.seed, flour: f.add, water: f.water }); }
@@ -1369,7 +1384,7 @@ function acc(a, k) {
 
 // ---------- a new version comes by itself, on the website. stamp.sh writes BUILD here and in index.html at every commit.
 // The page is only reloaded when nothing can be lost: no timer that this page must ring, nothing half written, open or unsaved
-const BUILD = 'f6805ab1f46b', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
+const BUILD = '3bc41961468b', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
 for (const t of ['pointerdown', 'keydown', 'input']) document.addEventListener(t, () => touched = now(), true);
 document.addEventListener('click', e => { if (e.target.type === 'file') touched = now() + 3 * 60e3; }, true); // the camera hides the page: coming back with a photo is not a quiet moment
 const calm = back => ready && !gate && (EV.length || who) && !running().some(x => !x.q) && !alarm && !trial && !$('dlg').open && !sheet && !reacts && !press && !pend && !still && !leaving && !queued && !$('toast').innerHTML && !(who && !synced)
