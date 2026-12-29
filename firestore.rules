@@ -1,5 +1,5 @@
 rules_version = '2';
-// Everyone can reach only what is under their own user id, and the copies people chose to share (feed, cookbook, shots, cheers, talk), which only their owner can change. The one who shared a post can also take away what others said about it. Everything else is closed.
+// Everyone can reach only what is under their own user id, and the copies people chose to share (feed, cookbook, shots, cheers, talk), which only their owner can change. links are the bare addresses of shared recipes, without a name: the job that writes them out reads them without an account, for two weeks. The one who shared a post can also take away what others said about it. Everything else is closed.
 service cloud.firestore {
   match /databases/{database}/documents {
     function mine(uid) { return request.auth != null && request.auth.uid == uid; }
@@ -17,8 +17,13 @@ service cloud.firestore {
     match /cheers/{id} {
       allow list: if known() && request.query.limit <= 500;
       allow delete: if known() && (id.matches(request.auth.uid + '_.*') || host(resource.data.post));
-      allow create, update: if known() && request.resource.data.keys().hasOnly(['t', 'post', 'on']) && fresh() && about(request.resource.data.post) && id == request.auth.uid + '_' + request.resource.data.post.replace('/', '-')
+      allow create, update: if known() && request.resource.data.keys().hasOnly(['t', 'post', 'on', 'name']) && maybe('name', 60) && fresh() && about(request.resource.data.post) && id == request.auth.uid + '_' + request.resource.data.post.replace('/', '-')
         && request.resource.data.on is list && request.resource.data.on.size() > 0 && request.resource.data.on.size() <= 6 && request.resource.data.on.hasOnly(['like', 'loaf', 'croissant', 'toast', 'baguette', 'pretzel']);
+      allow update: if known() && id.matches(request.auth.uid + '_.*') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']) && words('name', 60) && request.resource.data.name.size() > 0;
+    }
+    match /links/{id} {
+      allow list: if request.query.limit <= 50 && resource.data.t > request.time.toMillis() - 1209600000;
+      allow create: if known() && id.matches('[a-z0-9]{10,40}') && request.resource.data.keys().hasOnly(['t', 'link']) && fresh() && request.resource.data.t > request.time.toMillis() - 3600000 && words('link', 500) && request.resource.data.link.matches('https?://.+');
     }
     match /talk/{id} {
       allow list: if known() && request.query.limit <= 500;
@@ -30,7 +35,7 @@ service cloud.firestore {
       allow get: if known();
       allow list: if known() && request.query.limit <= 200;
       allow delete: if owner(id);
-      allow create, update: if owner(id) && request.resource.data.keys().hasOnly(['t', 'name', 'photos', 'flour', 'water', 'starter', 'salt', 'whole', 'two', 'res', 'say']) && base() && request.resource.data.photos.size() > 0
+      allow create, update: if owner(id) && request.resource.data.keys().hasOnly(['t', 'name', 'photos', 'flour', 'water', 'starter', 'salt', 'whole', 'more', 'two', 'res', 'say']) && maybe('more', 600) && base() && request.resource.data.photos.size() > 0
         && grams('flour') && grams('water') && grams('starter') && grams('salt') && request.resource.data.get('whole', 0) is number && request.resource.data.get('whole', 0) >= 0 && request.resource.data.get('whole', 0) <= 5000 && request.resource.data.two is bool && words('res', 20) && words('say', 600);
     }
     match /cookbook/{id} {

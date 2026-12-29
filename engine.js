@@ -24,7 +24,8 @@
   }
   // Kitchen: 19 in deep winter, 23 in high summer, following the outdoor curve
   const kitchenEst = t => Math.round((19 + (outdoor(t) - 1.5) / 15.3 * 4) * 2) / 2;
-  const kitchen = (s, now, t = now) => s.temp && now - s.tempAt < 2 * DAY && t - now < 3 * DAY ? s.temp : Math.max(14, Math.min(30, kitchenEst(t) + (s.tempOff || 0)));
+  // The baker's own reading holds as it is for two days. After that it follows the season from there: a kitchen that was 2 degrees warmer than the estimate stays 2 degrees warmer
+  const kitchen = (s, now, t = now) => s.temp && now - s.tempAt < 2 * DAY && t - now < 3 * DAY ? s.temp : Math.max(14, Math.min(30, kitchenEst(t) + (s.temp && s.tempAt ? s.temp - kitchenEst(s.tempAt) : s.tempOff || 0)));
 
   // Hours until a fed starter peaks, for a 1:r:r feed. Rough: doubles for every 8 degrees colder.
   const PEAK = [0, 5, 6.5, 8, 9, 10];
@@ -38,10 +39,29 @@
   // What is in the jar step by step through a plan, so that no feed ever asks for more than there will be. null = not known
   const ledger = jar => { let now = jar, was = jar; return { have: () => now, before: () => was, step: (kind, x) => { if (x?.seed) { was = now; now = x.total; } else if (kind === 'mix' && now != null) now = afterDough(now, x.need); }, redo: x => { now = x.total; } }; };
 
+  // How fast this baker's own starter is next to the model: 1 = the same, 1.2 = a fifth slower. Learned from what the jar looked like in step 1 (settings.pace)
+  const paceOf = s => Math.max(.6, Math.min(1.7, s?.pace || 1));
+  // Strong enough for a dough from .9 of the way to its peak (doubled) until 1.6 times that long, 4 to 6 hours after the peak in most kitchens. Best before it sinks much
+  const UP = .9, BEST = 1.3, LAST = 1.6;
+  const ratioOf = f => f && f.kept ? Math.max(1, Math.min(5, f.flour / f.kept)) : 3;
+  function ready(st, s, now) {
+    const f = st.feed; if (!f || f.guess || st.loc !== 'counter') return null;
+    const p = kit(s).peak(ratioOf(f), kitchen(s, now, f.t)) * H;
+    return { fed: f.t, p, from: f.t + UP * p, best: f.t + BEST * p, to: f.t + LAST * p };
+  }
+  // What was seen in the jar moves the pace most of the way to what fits: 'early' not doubled yet, 'up' doubled, 'sunk' risen and fallen again
+  function learn(s, st, now, saw) {
+    const w = ready(st, s, now); if (!w) return null; const h = now - w.fed, was = paceOf(s); let k = 1; if (h < H || h > 2.5 * w.p) return null; // too soon or too late to tell anything
+    if (saw === 'early' && h > UP * w.p) k = (h + H) / (UP * w.p);
+    if (saw === 'up' && h < UP * w.p) k = h / (UP * w.p);
+    if (saw === 'sunk' && h < BEST * w.p) k = h / (BEST * w.p);
+    return Math.max(.6, Math.min(1.7, Math.round(was * k ** .7 * 100) / 100));
+  }
+
   // A stiff starter has half as much water as flour, and is slower to rise
   const hyd = s => s && s.type === 'stiff' ? .5 : 1;
   const kit = s => {
-    const hy = hyd(s), slow = hy < 1 ? 1.25 : 1, pk = (r, T, cold) => peak(r, T, cold) * slow;
+    const hy = hyd(s), slow = (hy < 1 ? 1.25 : 1) * paceOf(s), pk = (r, T, cold) => peak(r, T, cold) * slow;
     // Never ask to keep less than 20 g: smaller amounts are hard to weigh. `exact` is for when there is no more in the jar
     const feedOf = (seed, r, exact) => (seed = exact ? seed : Math.max(20, seed), { seed, r, add: seed * r, water: Math.round(seed * r * hy), total: Math.round(seed * (1 + (1 + hy) * r)) });
     // The same feed, but at least `min` g in all, and from no more starter than there is (`have`)
@@ -60,11 +80,11 @@
   const HOURS = [[10, 45], [14, 28], [16, 21.5], [18, 16.5], [19, 14.5], [20, 13], [21, 11.5], [22, 10], [23, 8], [24, 7], [25, 6], [26, 5.5], [27, 5.5]];
   const rise = T => Math.round(lerp(RISE, T) / 5) * 5;
   // What the last breads taught, as time: adj 10 is one notch longer, -10 one shorter. A notch is about a seventh of the rise, in half hours.
-  const shift = (T, pct, adj) => (adj || 0) / 10 * Math.max(.5, Math.round(bulkHours(T, pct) / 7 * 2) / 2);
+  const shift = (T, pct, adj, k) => (adj || 0) / 10 * Math.max(.5, Math.round(bulkHours(T, pct, k) / 7 * 2) / 2);
   // Less starter costs relatively more time in a warm dough than in a cold one (same timetables, 5 to 20%). Above 20% is an estimate
   const share = (T, pct) => { const w = Math.min(1, Math.max(0, (T - 19) / 4)), at = (a, b) => a + (b - a) * w; return lerp([[5, at(1.42, 1.65)], [10, at(1.3, 1.47)], [15, at(1.13, 1.23)], [20, 1], [30, .8], [40, .65]], pct); };
   const rawHours = (T, pct) => lerp(HOURS, T) * share(T, pct);
-  const bulkHours = (T, pct) => Math.round(rawHours(T, pct) * 2) / 2;
+  const bulkHours = (T, pct, k = 1) => Math.round(rawHours(T, pct) * k * 2) / 2; // k: what else is in the dough (extras, amounts().k)
   // Mixed in the evening the dough has the whole night, about 10 to 13 hours, on the counter
   const starterPct = (K, eve) => eve ? (K > 24 ? 5 : K > 22 ? 10 : K > 20 ? 20 : K > 17.5 ? 30 : 40) : K > 22 ? 10 : 20;
   const isEve = s => s.mix === 'evening', mixHour = s => isEve(s) ? s.mixEve ?? 21 : s.morning;
@@ -85,7 +105,7 @@
   const sameDay = s => s.mode === 'same' && !isEve(s);
   function bakeStep(mixT, s, K, need) {
     const eve = isEve(s), T = !eve && (s.spot ?? 'warm') === 'warm' ? 24 : K, pct = need / s.loaves / (400 + (s.fl || 0)) * 100, half = .5 * H, same = s.mode === 'same';
-    const ready = mixT + (bulkHours(T, pct) + shift(T, pct, s.adj) + 1) * H, from = Math.ceil((ready + (same ? 1 : rest()[0]) * H) / half) * half;
+    const ready = mixT + (bulkHours(T, pct, s.k) + shift(T, pct, s.adj, s.k) + 1) * H, from = Math.ceil((ready + (same ? 1 : rest()[0]) * H) / half) * half;
     return { due: eve || same ? (sameDay(s) ? from : Math.min(at(mixT, 22, 1), from)) : null, from, by: same ? null : Math.floor((ready + rest()[1] * H) / half) * half, ...(eve ? { eve } : {}), ...(same ? { same } : {}) };
   }
 
@@ -112,7 +132,7 @@
     const temp = x => { if (from == null || x <= from) return tempAt(b, m0, x); const a = tempAt(b, m0, from); return a + (T - a) * Math.min(1, (x - from) / (3 * H)); };
     while (t < m0 + 200 * H) {
       const c = colds.find(c => t >= c.t && t < c.end), next = colds.filter(c => c.t > t).map(c => c.t), end = c ? c.end : Math.min(t + dt, ...next);
-      const h = (end - t) / H, eff = c ? Math.max(0, h - coldLag(h)) : h, add = eff / rawHours(temp((t + end) / 2), b.a.pct);
+      const h = (end - t) / H, eff = c ? Math.max(0, h - coldLag(h)) : h, add = eff / rawHours(temp((t + end) / 2), b.a.pct) / (b.a.k || 1);
       if (p + add >= 1) return t + (end - t) * (1 - p) / add;
       p += add; t = end;
     }
@@ -122,7 +142,7 @@
   function dough(b, now) {
     const d = b.done || {}, m0 = b.mixAt || d.mix, colds = b.colds || [], x = (b.extra || []).filter(k => k.kind === 'fold' && d[k.id]);
     const lag = colds.reduce((s, c) => s + coldLag(Math.max(0, c.end - c.t) / H), 0), C = colds.reduce((s, c) => s + Math.max(0, c.end - c.t) / H, 0);
-    const need = bulkHours(b.dough, b.a.pct), read = (b.temps || []).length ? b.temps[b.temps.length - 1] : null, more = shift(b.dough, b.a.pct, b.adj), risen = !m0 ? null : (read ? risenAt(b, m0) : m0 + (need + lag) * H) + more * H;
+    const need = bulkHours(b.dough, b.a.pct, b.a.k), read = (b.temps || []).length ? b.temps[b.temps.length - 1] : null, more = shift(b.dough, b.a.pct, b.adj, b.a.k) + (b.slow || 0), risen = !m0 ? null : (read ? risenAt(b, m0) : m0 + (need + lag) * H) + more * H;
     const cur = b.cold ? Math.max(0, now - b.cold.t) / H : 0, leftH = risen ? Math.max(0, risen + coldLag(cur) * H - now) / H : null;
     // Next fold: 2 hours after the dough was last handled, sooner when extra rounds already did some of the work
     const last = Math.max(d.round || 0, ...x.map(k => d[k.id]), ...colds.map(c => c.end - (c.end - c.t > 1.5 * H ? 0 : H))), wait = (b.eve ? [.75, .5, .5] : [2, 1.5, 1])[Math.min(x.length, 2)] * (b.eve ? 1 : read ? Math.max(.75, Math.min(2, Math.sqrt(lerp(HOURS, read.T) / 7))) : 1);
@@ -138,16 +158,55 @@
   // ww: how much of the flour is whole wheat, in percent. It drinks more: 5 g water per 10% in 400 g flour (own estimate, on the careful side)
   // mine: a recipe the baker wrote, in grams per loaf { flour, whole, water, salt }. Those are never worked out again
   function amounts({ loaves, kitchenT, flour, protein, starter, type, eve, wet, fl, ww, mine, aim = 24 }) {
-    const F = mine ? mine.flour : 400 + (fl || 0), st = starter || ownStarter({ fl: F - 400 }, kitchenT, eve), whole = mine ? Math.min(F, mine.whole || 0) : Math.round(F * (ww || 0) / 500) * 5, pct = Math.round(st / F * 1000) / 10;
+    const X = extras(mine), F = mine ? mine.flour : 400 + (fl || 0), st = starter || ownStarter({ fl: F - 400 }, kitchenT, eve), whole = mine ? Math.min(F, mine.whole || 0) : Math.round(F * (ww || 0) / 500) * 5, pct = Math.round(st / F * 1000) / 10;
     // The video's percentages assume a stiff starter (1 part water, 2 parts flour).
     // Match the same total wetness with the starter at hand.
     const hy = hyd({ type }), sf = st / (1 + hy), sw = st - sf;
     const total = (F * (holds(flour, protein) + (ww || 0) / 8) / 100 + st / 3) / (F + st * 2 / 3);
     const water = mine ? mine.water : Math.round((total * (F + sf) - sw) / 5) * 5 + (wet || 0);
     const w = water * loaves, f = F * loaves, s = st * loaves;
-    const cp = .42 * f + (hy < 1 ? .61 : .7) * s;
-    let tw = (aim * (w + cp) - kitchenT * cp) / w; if (tw > 24) tw += 1;
-    return { pct, ...(hy < 1 ? { stiff: true } : {}), flour: f, ...(whole ? { whole: whole * loaves } : {}), water: w, hold: Math.round(w * .1 / 5) * 5, salt: (mine ? mine.salt : Math.round(F * .02)) * loaves, starter: s, waterT: Math.round(Math.max(5, Math.min(38, tw))) };
+    const cp = .42 * f + (hy < 1 ? .61 : .7) * s + X.wet * loaves; // beer or milk is as warm as the room
+    let tw = w ? (aim * (w + cp) - kitchenT * cp) / w : 20; if (tw > 24) tw += 1;
+    return { pct, ...(hy < 1 ? { stiff: true } : {}), flour: f, ...(whole ? { whole: whole * loaves } : {}), water: w, hold: Math.round(w * .1 / 5) * 5, salt: (mine ? mine.salt : Math.round(F * .02)) * loaves, starter: s, waterT: Math.round(Math.max(5, Math.min(38, tw))), ...(X.L.length ? { more: X.L.map(x => ({ ...x, g: Math.round(x.g * loaves * 10) / 10 })) } : {}), ...(X.k !== 1 ? { k: X.k } : {}) };
+  }
+
+  // ---------- anything else in the dough. `mine.more` = [{ n: name, g: grams per loaf, k: kind, only when the name isn't known here }]
+  // Kinds: flour, liquid, sweet, fat, bits (fruit, nuts, seeds, cheese), spice. `w` is how much of it counts as water, minus for what drinks some.
+  // Sources and own estimates are in NOTES.md
+  const KNOWN = [
+    [/chocolate|chokolade/, 'bits', { damp: 1, w: 0 }],
+    [/whole ?(meal|grain)? ?rye|dark rye|fuldkorns ?rug|grov.*rug/, 'flour', { rye: 1, whole: 1, w: -.2 }], [/\brye\b|\brug(mel)?\b/, 'flour', { rye: 1, w: -.1 }],
+    [/whole ?(meal|grain)? ?spelt|fuldkorns ?spelt/, 'flour', { spelt: 1, whole: 1, w: -.08 }], [/spelt/, 'flour', { spelt: 1, w: .05 }], [/einkorn|enkorn|emmer|khorasan|kamut/, 'flour', { spelt: 1, whole: 1, w: -.03 }],
+    [/whole ?(wheat|meal|grain)|fuldkorn|grahams?/, 'flour', { whole: 1, w: -.125 }], [/oat ?flour|havremel|barley ?(flour|meal)|bygmel|buckwheat|boghvede|rice ?flour|rismel|corn ?(meal|flour)|majsmel|chickpea|potato ?(flour|starch)|kartoffelmel|almond ?flour|mandelmel/, 'flour', { weak: 1, w: -.1 }],
+    [/semolina|durum|bread flour|tipo|manitoba|all.?purpose|plain flour|white flour|hvedemel|\bflour\b|mel$/, 'flour', { w: 0 }],
+    [/\bbeer\b|stout|porter|\bales?\b|lager|\bipa\b|pilsner|øl\b|cider|\bwine\b|\bvin\b/, 'liquid', { beer: 1, w: .93 }], [/buttermilk|kærnemælk/, 'liquid', { milk: 1, w: .9 }], [/condensed milk/, 'sweet', { sugar: .55, milk: 1, w: .27 }], [/milk powder|mælkepulver/, 'spice', { milk: 1, w: -.5 }], [/milk\b|mælk\b|kefir|whey|valle/, 'liquid', { milk: 1, w: .88 }],
+    [/yogh?urt|skyr|sour cream|creme fraiche/, 'liquid', { milk: 1, w: .83 }], [/\beggs?\b|(^|\s)æg(\s|$)/, 'liquid', { milk: 1, w: .75 }], [/\bcream\b|fløde/, 'liquid', { milk: 1, w: .6 }], [/juice|saft\b/, 'liquid', { sugar: .1, w: .88 }], [/coffee|kaffe|\btea\b|\bte\b|water|vand/, 'liquid', { w: 1 }], [/pumpkin(?! ?seed)|græskar(?!kerne)|mashed|banana|banan|apple ?sauce|carrot|gulerod|gulerødder|beetroot|rødbede|courgette|zucchini|squash|purée?/, 'liquid', { thick: 1, w: .5 }],
+    [/honey|honning/, 'sweet', { sugar: .8, w: .18 }], [/syrup|sirup|molasses|melasse|treacle/, 'sweet', { sugar: .75, w: .22 }], [/malt/, 'sweet', { sugar: .6, w: 0 }], [/sugar|sukker|rørsukker|farin/, 'sweet', { sugar: 1, w: 0 }],
+    [/peanut ?butter|\btahin/, 'fat', { fat: .5, w: 0 }], [/butter|smør|margarine/, 'fat', { fat: .82, w: .16 }], [/\boil\b|olie|lard|fedt|ghee/, 'fat', { fat: 1, w: 0 }],
+    [/raisin|rosin|sultana|currant|korender|cranberr|tranebær|\bfigs?\b|figen|figner|\bdates?\b|dadel|dadler|apricot|abrikos|prune|sveske|dried|tørret|tørrede/, 'bits', { soak: 1, w: 0 }],
+    [/pumpkin ?seed|græskarkerne|sunflower|solsikke|sesame|sesam|poppy|birkes|\bseeds?\b|kerner|frø\b/, 'bits', { w: 0 }], [/flax|linseed|hørfrø|chia/, 'bits', { gel: 1, w: 0 }], [/\boats?\b|havregryn|rolled|cracked|kerne/, 'bits', { gel: 1, w: 0 }],
+    [/walnut|valnød|hazelnut|hasselnød|almond|mandel|mandler|pecan|pistach|\bnuts?\b|nødder|peanut/, 'bits', { nuts: 1, w: 0 }], [/olive/, 'bits', { damp: 1, w: 0 }], [/cheese|\bost\b|cheddar|feta|parmesan|bacon|onion|løg\b|garlic|hvidløg|jalape|tomato|tomat|cherr|kirsebær|berr|bær\b|succade|sukat|marzipan|marcipan/, 'bits', { damp: 1, w: 0 }],
+    [/cocoa|kakao/, 'spice', { w: -1 }], [/cinnamon|kanel|clove|nellike|nelliker|allspice|allehånde/, 'spice', { hush: 1, w: 0 }],
+    [/cardamom|kardemomme|ginger|ingefær|anise|\banis|fennel|fennikel|nutmeg|muskat|caraway|kommen|cumin|coriander|koriander|peel|zest|skal\b|pepper|peber|chili|paprika|turmeric|gurkemeje|rosemary|rosmarin|thyme|timian|oregano|herbs|krydderi|spice|vanilla|vanilje|saffron|safran|lavender|yeast|gær\b/, 'spice', { w: 0 }]];
+  const PLAIN = { flour: { w: 0 }, liquid: { w: .9 }, sweet: { sugar: .8, w: 0 }, fat: { fat: .9, w: 0 }, bits: { w: 0 }, spice: { w: 0 } };
+  const known = n => { const t = String(n || '').toLowerCase().trim(), x = t && KNOWN.find(k => k[0].test(t)); return x ? { k: x[1], ...x[2] } : null; };
+  // What all of it does to the dough: `k` is how much longer (over 1) or shorter it takes to rise, `F` the flour in grams per loaf with the extra flours in it.
+  // Careful on purpose, since the sample in the glass decides: whole grain and rye rise faster, sugar over 2%, beer, a lot of fat and strong spices slow it down
+  function extras(mine) {
+    const L = (mine?.more || []).filter(x => x.n && +x.g > 0).map(x => { const y = known(x.n); return { n: x.n, g: +x.g, k: y?.k || x.k || 'bits', ...(y ? {} : { own: 1 }) }; }), F = mine?.flour || 400, o = { L, F, flour: 0, wet: 0, whole: mine?.whole || 0, rye: 0, spelt: 0, weak: 0, sugar: 0, fat: 0, bits: 0, beer: 0, milk: 0, hush: 0, liquid: 0 };
+    for (const x of L) {
+      const y = known(x.n) || PLAIN[x.k] || PLAIN.bits, g = x.g; o.wet += (y.w || 0) * g; if (x.k === 'flour') o.flour += g; if (x.k === 'bits') o.bits += g; if (x.k === 'liquid') o.liquid += g;
+      for (const q of ['whole', 'rye', 'spelt', 'weak', 'sugar', 'fat', 'beer', 'milk', 'hush']) if (y[q]) o[q] += y[q] * g;
+    }
+    const pc = g => g / F * 100, wholeish = Math.min(1, (o.whole + o.weak) / F), rye = Math.min(1, o.rye / F), sug = pc(o.sugar), all = (mine?.water || 0) + o.liquid;
+    const f = L.length || o.whole ? (1 - .15 * wholeish - .2 * rye) * (1 + Math.min(.9, .035 * Math.max(0, sug - 2))) * (1 + Math.min(.3, .01 * Math.max(0, pc(o.fat) - 5))) * (1 + (all ? .15 * Math.min(1, o.beer / all) : 0)) * (1 + Math.min(.3, .2 * Math.max(0, pc(o.hush) - .4))) * (rye >= .35 || wholeish >= .6 ? .85 : 1) : 1; // a lot of rye or whole grain only has to rise a third (recipe.js, high)
+    o.wet = Math.max(0, o.wet); o.k = L.length ? Math.round(f * 100) / 100 : 1; o.p = { whole: wholeish * 100, rye: rye * 100, spelt: pc(o.spelt), sugar: sug, fat: pc(o.fat), bits: pc(o.bits), milk: pc(o.milk) };
+    return o;
+  }
+  // Water that would suit a recipe of the baker's own: the standard for that much flour, more for flours that drink more, less for what is wet already
+  function waterFor(c, mine) {
+    const W = amounts({ ...c, mine: null, loaves: 1, ww: 0, fl: mine.flour - 400, starter: mine.starter }).water, w = (mine.more || []).reduce((a, x) => a + ((known(x.n) || PLAIN[x.k] || PLAIN.bits).w || 0) * (+x.g || 0), 0);
+    return Math.max(0, Math.round((W + (mine.whole || 0) * .125 - w) / 5) * 5);
   }
 
   function derive(events, now) {
@@ -200,16 +259,16 @@
     // Can today's dough still be mixed?
     if (!(st.used && st.used.t >= start) && now < late && wish <= M) {
       const need = needAt(M), t0 = Math.max(now, M), age = last == null ? 1e9 : (t0 - last) / H, p = peak(ratio, T), low = st.jar != null && !enoughFor(st.jar, need);
-      if (!low && age < .8 * p) mixT = last + .9 * p * H;
-      else if (!low && age <= (eve ? 1.5 : 2.3) * p) mixT = t0;
+      if (!low && age < UP * p) mixT = last + UP * p * H;
+      else if (!low && age <= LAST * p) mixT = t0;
       else if (eve && now < feedAt(s, M0, tm) + 2 * H) { // the usual morning feed, for tonight
         const f = Math.max(now, feedAt(s, M0, tm)), r = pickRatio((M - f) / H, T), z = fit(feedOf(Math.ceil((need + 40) / (1 + (1 + hy) * r) / 5) * 5, r), 0, have()), ready = f + .9 * peak(z.r, T) * H;
         if (z.total >= need && ready <= late) { push('build', f, { ...z, evening: true }); mixT = Math.max(M, ready); }
       }
       else { const seed = Math.ceil((need + 30) / (2 + hy) / 5) * 5, q = fit(feedOf(seed, 1), 0, have()), ready = now + .9 * peak(q.r, T) * H; if (ready <= late && q.total >= need) { push('build', now, { ...q, quick: true }); mixT = Math.max(M, ready); } }
       if (mixT > late) { mixT = null; steps.length = 0; }
-      if (mixT) mixT = Math.ceil(mixT / (.5 * H)) * .5 * H;
-      if (mixT && mixT < now + .5 * H) mixT = Math.min(mixT, now);
+      if (mixT) mixT = Math.ceil(mixT / (.25 * H)) * .25 * H;
+      if (mixT && mixT < now + .25 * H) mixT = Math.min(mixT, now);
     }
     const evening = (to, first) => {
       const need = needAt(to), t = Math.max(first, now), r = pickRatio(Math.max(1, (to - t) / H), T);
@@ -225,9 +284,14 @@
       const buildAt = feedAt(s, m0, tm);
       // Days without baking: one small feed each evening
       for (let e = at(start, feedH); e < buildAt - 6 * H; e = at(e, feedH, 1)) if ((last == null || last < e - 5 * H) && !(eve && now > buildAt - 6 * H)) push('feed', e, fit(feedOf(10, pickRatio(24, T, cap)), 0, have()));
-      if (last != null && !st.usedSince && (last >= buildAt - (onceFor(s, m0)?.feed ? 1.5 : 5) * H || early(st, last, mixAt, needAt(mixAt), peak(ratio, T)))) { mixT = Math.max(mixAt, last + .9 * peak(ratio, T) * H); if (st.jar != null && !enoughFor(st.jar, needAt(mixAt))) out.short = st.jar; }
+      // A day without a dough: the starter fed for it would stand hungry until the evening, and a hungry one is slow after its next feed. So it gets a small feed in between
+      if (last != null && !steps.length && !st.usedSince && !st.feed?.guess && buildAt - last > 2.2 * peak(ratio, T) * H && !early(st, last, mixAt, needAt(mixAt), peak(ratio, T))) {
+        const lo = last + 1.1 * peak(ratio, T) * H, hi = buildAt - peak(1, T) * H, t = Math.max(now, Math.min(hi, Math.max(lo, at(now, eve ? 8 : mixH))));
+        if (t <= hi + .5 * H) push('feed', t, { ...fit(feedOf(10, pickRatio((buildAt - t) / H, T, cap)), 0, have()), between: true });
+      }
+      if (last != null && !st.usedSince && (last >= buildAt - (onceFor(s, m0)?.feed ? 1.5 : 5) * H || early(st, last, mixAt, needAt(mixAt), peak(ratio, T)))) { mixT = Math.max(mixAt, last + UP * peak(ratio, T) * H); if (st.jar != null && !enoughFor(st.jar, needAt(mixAt))) out.short = st.jar; }
       else mixT = Math.max(mixAt, evening(mixAt, buildAt));
-      mixT = Math.ceil(mixT / (.5 * H)) * .5 * H;
+      mixT = Math.ceil(mixT / (.25 * H)) * .25 * H;
     }
     const need = needAt(mixT), md = at(mixT, mixH);
     push('mix', mixT, { need });
@@ -237,7 +301,7 @@
   }
   const isDaily = (st, s) => st.loc === 'counter' && s.all;
   // Fed earlier than planned, but enough and not too long ago: that was the feed for the dough
-  const early = (st, last, mixAt, need, pk) => st.feed?.kind === 'feed' && st.jar != null && enoughFor(st.jar, need) && mixAt - last <= 1.6 * pk * H;
+  const early = (st, last, mixAt, need, pk) => st.feed?.kind === 'feed' && st.jar != null && enoughFor(st.jar, need) && mixAt - last <= LAST * pk * H;
 
   function plan(events, s, now) {
     if (!sameDay(s)) return inOrder(planDay(events, s, now));
@@ -331,7 +395,7 @@
     const lf = steps.filter(x => x.seed).at(-1);
     if (lf && !cur.built && lf.t === cur.t) { const k = steps.indexOf(lf); steps.splice(k, 1); steps.splice(k, 0, fit(lf, need + 20 + Math.max(10, need / 8), jar.before())); jar.redo(steps[k]); cur.r = steps[k].r; }
     const readyAt = cur.t + .9 * peak(cur.r, T, cur.cold) * H;
-    const mixT = Math.max(mixAt, Math.ceil(readyAt / (.5 * H)) * .5 * H);
+    const mixT = Math.max(mixAt, Math.ceil(readyAt / (.25 * H)) * .25 * H);
     out.miss = mixT > (eve ? eveLate(mixAt) : mixAt + 10 * H) || !!(lf && lf.t === cur.t && steps.filter(x => x.seed).at(-1).total < need);
     if (mixT - mixAt > 2 * H) out.late = true;
     out.short = !cur.built && st.jar != null && cur.t === lastT && !enoughFor(st.jar, need) ? st.jar : null;
@@ -351,8 +415,8 @@
     const p = peak(r, T), f = (now - st.feed.t) / H / p;
     const level = f < 1 ? (f * f * (3 - 2 * f)) ** 1.2 : Math.max(.12, 1 - (f - 1) * .6);
     const text = st.usedSince ? 'Some used, the rest is waiting' : f < .25 ? 'Just fed, starting to wake' : f < .8 ? 'Rising' : f < 1.25 ? 'Around its peak' : f < 2.2 ? 'Past its peak, sinking' : 'Hungry';
-    return { level: st.usedSince ? Math.min(level, .3) : level, f, text, peakAt: st.feed.t + p * H, fedAt: st.feed.guess ? null : st.feed.t, low: st.usedSince };
+    return { level: st.usedSince ? Math.min(level, .3) : level, f, text, peakAt: st.feed.t + p * H, win: ready(st, s, now), fedAt: st.feed.guess ? null : st.feed.t, low: st.usedSince };
   }
 
-  root.Engine = { enoughFor, H, DAY, DMI, at, ymd, fromYmd, outdoor, kitchenEst, kitchen, peak, pickRatio, rise, shift, bulkHours, dough, chill, rest, coldLag, starterPct, isEve, times, kitPeak: (s, r, T) => kit(s).peak(r, T), amounts, derive, usedBefore, target, bakeDays, nextDay, hyd, plan, activity };
+  root.Engine = { ready, learn, paceOf, extras, known, waterFor, enoughFor, H, DAY, DMI, at, ymd, fromYmd, outdoor, kitchenEst, kitchen, peak, pickRatio, rise, shift, bulkHours, dough, chill, rest, coldLag, starterPct, isEve, times, kitPeak: (s, r, T) => kit(s).peak(r, T), amounts, derive, usedBefore, target, bakeDays, nextDay, hyd, plan, activity };
 })(typeof module === 'object' ? module.exports : window);

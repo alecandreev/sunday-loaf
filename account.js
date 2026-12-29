@@ -8,7 +8,7 @@ const auth = B.initializeAuth(app, { persistence: [B.indexedDBLocalPersistence, 
 const fs = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) });
 if (globalThis.EMU) { B.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); F.connectFirestoreEmulator(fs, '127.0.0.1', 8080); }
 
-const KINDS = ['state', 'events', 'bakes', 'notes', 'recipes'], SLOTS = ['bake', 'bakeB', 'bakeC'], MONTH = 30 * 864e5, uid = () => me;
+const KINDS = ['state', 'events', 'bakes', 'notes', 'recipes'], SLOTS = ['bake', 'bakeB', 'bakeC', 'bakeD', 'bakeE'], MONTH = 30 * 864e5, uid = () => me;
 // The page belongs to the account it was opened with. If someone else logs in in another tab, it starts over and can never write in theirs
 let me = null;
 const ref = p => F.doc(fs, 'users', uid(), ...p.split('/')), col = c => F.collection(fs, 'users', uid(), c);
@@ -116,11 +116,13 @@ export const community = {
   shot: async id => { const r = F.doc(fs, 'shots', id); let d; try { d = await F.getDocFromCache(r); } catch { d = await F.getDoc(r); } return d.exists() ? new Blob([d.data().b.toUint8Array()], { type: d.data().type }) : null; },
   // cheers = who likes a post and with which breads, one document per person and post. talk = comments. `post` is <kind>/<id>
   hear: (what, posts, f) => F.onSnapshot(F.query(F.collection(fs, what), F.where('post', 'in', posts), F.limit(500)), q => f(q.docs.map(d => ({ ...d.data(), id: d.id, mine: d.id.startsWith(uid() + '_') ? d.id.slice(uid().length + 1) : null }))), e => console.warn(e)),
-  cheer(post, on) { const r = F.doc(fs, 'cheers', own(post.replace('/', '-'))); track(on.length ? F.setDoc(r, { t: Date.now(), post, on }) : F.deleteDoc(r)); },
+  cheer(post, on, name) { const r = F.doc(fs, 'cheers', own(post.replace('/', '-'))); track(on.length ? F.setDoc(r, { t: Date.now(), post, on, ...(name ? { name } : {}) }) : F.deleteDoc(r)); },
   say: (post, text, name, id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7), t = Date.now()) => track(F.setDoc(F.doc(fs, 'talk', own(id)), { t, post, name, text })),
   unsay: id => track(F.deleteDoc(F.doc(fs, 'talk', id))),
+  // A link someone shares is put on the list of recipes to write out (firestore.rules, links). Only the address: no name, nothing about who
+  wish: link => F.setDoc(F.doc(fs, 'links', Date.now().toString(36) + Math.random().toString(36).slice(2, 12)), { t: Date.now(), link }),
   // When a post is gone for good, so is what was said about it
   async clear(kind, id) { for (const what of ['cheers', 'talk']) { const q = await F.getDocs(F.query(F.collection(fs, what), F.where('post', '==', `${kind}/${own(id)}`), F.limit(500))); for (const d of q.docs) track(F.deleteDoc(d.ref)); } },
   // A new name also goes on what was shared and said before
-  async rename(name) { const I = F.documentId(); for (const k of ['feed', 'cookbook', 'talk']) { const q = await F.getDocs(F.query(F.collection(fs, k), F.where(I, '>=', uid() + '_'), F.where(I, '<', uid() + '`'), F.limit(100))); for (const d of q.docs) track(F.setDoc(d.ref, { name }, { merge: true })); } },
+  async rename(name) { const I = F.documentId(); for (const k of ['feed', 'cookbook', 'talk', 'cheers']) { const q = await F.getDocs(F.query(F.collection(fs, k), F.where(I, '>=', uid() + '_'), F.where(I, '<', uid() + '`'), F.limit(100))); for (const d of q.docs) track(F.setDoc(d.ref, { name }, { merge: true })); } },
 };
