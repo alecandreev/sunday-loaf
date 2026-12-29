@@ -1,3 +1,10 @@
+// In Safari on an iPhone the address bar folds away when the page scrolls, and the menu moved up and down with it.
+// There the page scrolls inside <body> instead, so the bar and the menu stand still. The Home Screen app has no bar and is left alone.
+if (navigator.standalone === false && top === self) {
+  const B = document.body; document.documentElement.classList.add('still');
+  Object.defineProperty(window, 'scrollY', { configurable: true, get: () => B.scrollTop });
+  window.scrollTo = (...a) => B.scrollTo(...a); window.scrollBy = (...a) => B.scrollBy(...a);
+}
 // Playing with the jar. Nothing here touches the plan or the saved data.
 // Tap: it wobbles. Three taps: the starter collapses, then grows back. Hold and shake for two seconds: it boils over.
 // A copy of the jar does the acting on a layer above the page, so render() can redraw the real one underneath in peace.
@@ -33,7 +40,7 @@ function start() {
   const stage = document.createElement('div'); stage.id = 'play'; stage.innerHTML = '<canvas></canvas>';
   const cold = o.classList.contains('cold'), j = o.cloneNode(true), f0 = +o.dataset.f; j.removeAttribute('role'); j.setAttribute('aria-hidden', 'true'); j.querySelector('image').remove();
   const film = PICS.map(i => { const e = document.createElementNS(NS, 'image'); for (const [k, v] of [['href', src(i, cold)], ['width', 252], ['height', 348], ['opacity', i === f0 ? 1 : .002]]) e.setAttribute(k, v); e.i = i; j.insertBefore(e, j.querySelector('.deco')); return e; });
-  stage.append(j); document.body.append(stage); arm(j);
+  stage.append(j); stage.style.minHeight = document.body.scrollHeight + 'px'; document.body.append(stage); arm(j);
   g = { T: 0, cold, stage, j, film, deco: j.querySelector('.deco'), cv: stage.firstChild, f0, f: f0, flip: 1, x: 0, yy: 0, vx: 0, vy: 0, a: 0, va: 0, s: 0, vs: 0, shake: 0, speed: 0, taps: [], fall: null, mess: null, bits: [], hid: false };
   place(); draw(); loop();
   return g;
