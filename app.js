@@ -787,6 +787,9 @@ function saveBread(f) {
   putBread(n); for (const k of PH) if (n[k] !== b[k]) picDrop(b[k]); if (adj !== was) saveS({ adj });
   toast(adj === was ? 'Changed' : `Changed. The next bread rises ${adj > was ? 'longer' : 'shorter'}`, () => { putBread(b); if (adj !== was) saveS({ adj: was }); });
 }
+// The starter logged for this bread, if no other bread was made with it. After a later feed the jar is known again, so putting it back changes nothing
+const usedHere = () => BK?.logged && !otherUsed().includes(BK.usedId) && EV.find(e => e.id === BK.usedId && e.kind === 'used') || null;
+const canReturn = u => u && u.g > 0 && !EV.some(e => (e.kind === 'feed' || e.kind === 'start') && e.t > u.t);
 function open(kind, ev, vals) {
   const p = E.plan(EV, eff(), now()), x = p.steps[0], sug = ev || (p.short != null && x?.now ? { kept: Math.round(p.short), flour: topUp(p), water: wet(topUp(p)) } : x?.seed ? { kept: p.st.jar >= 5 && p.st.jar < x.seed ? Math.round(p.st.jar) : x.seed, flour: x.add, water: x.water } : { kept: 25, flour: 25, water: wet(25) });
   const k = ev ? ev.kind : kind, v = vals || {}, val = (n, d) => esc(v[n] ?? d ?? '');
@@ -796,7 +799,7 @@ function open(kind, ev, vals) {
   const title = ask ? 'End this recipe?' : tmp ? 'How warm is the dough inside?' : jr ? 'How warm is the starter?' : ev ? { feed: 'Fed the starter', used: 'Used some starter', start: 'Where you started', in: 'Into the fridge', out: 'Out of the fridge' }[k] : k === 'feed' ? 'What did you feed it?' : 'How much did you use?';
   // The heading takes the focus, so no keyboard or calendar opens until a field is tapped
   $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>${title}</h2>
-  ${ask ? `<p>${SLOTS.filter(live).length > 1 ? `This is the bread at “${breadName(BK)}”. ` : ''}Its steps and timers are cleared, and it isn’t added to your Bread Results.</p><p>Your diary stays as it is.</p>` : k === 'feed' ? `<div class="three">${num('kept', 'Kept (g)', sug.kept)}${num('flour', 'Flour (g)', sug.flour)}${num('water', 'Water (g)', sug.water)}</div>` : tmp ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="5" max="40" step="any" value="${val('T', BK.temps?.length ? BK.temps[BK.temps.length - 1].T : '')}"></label>` : jr ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="10" max="35" step="any"></label><p class="soft small">Best an hour or more after a feed. Right after one you mostly measure the water, so that only counts for that feed.</p>` : k === 'used' || k === 'start' ? num('g', 'Starter (g)', ev ? ev.g : p.need) : ''}
+  ${ask ? `<p>${SLOTS.filter(live).length > 1 ? `This is the bread at “${breadName(BK)}”. ` : ''}Its steps and timers are cleared, and it isn’t added to your Bread Results.</p>${canReturn(usedHere()) ? `<fieldset><legend>Where are the ${+usedHere().g} g of starter?</legend>${[['gone', 'Used in the dough'], ['jar', 'Still in the jar']].map(([v, t], i) => `<label class="opt"><input type="radio" name="starter" value="${v}"${i ? '' : ' checked'}>${t}</label>`).join('')}</fieldset>` : '<p>Your Diary stays as it is.</p>'}` : k === 'feed' ? `<div class="three">${num('kept', 'Kept (g)', sug.kept)}${num('flour', 'Flour (g)', sug.flour)}${num('water', 'Water (g)', sug.water)}</div>` : tmp ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="5" max="40" step="any" value="${val('T', BK.temps?.length ? BK.temps[BK.temps.length - 1].T : '')}"></label>` : jr ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="10" max="35" step="any"></label><p class="soft small">Best an hour or more after a feed. Right after one you mostly measure the water, so that only counts for that feed.</p>` : k === 'used' || k === 'start' ? num('g', 'Starter (g)', ev ? ev.g : p.need) : ''}
   ${ask || jr ? '' : `<label>${k === 'start' ? 'Last fed' : 'When'}<input id="f-t" name="t" type="datetime-local" max="${dt(now() + 60e3)}" value="${val('t', ev ? dt(ev.t) : '')}">${ev ? '' : '<span class="soft small">Leave it empty for right now.</span>'}</label>`}<p id="err" class="small" style="color:var(--red)" role="alert"></p>
   <div class="btns"><button class="go" type="submit" value="ok">${ask ? 'End the recipe' : 'Save'}</button>${ev ? '<button type="button" class="bad" data-a="del">Delete</button>' : ''}${tmp && BK.temps?.length ? '<button type="button" class="bad" data-a="undough">Remove last</button>' : ''}${jr && S.jar ? '<button type="button" data-a="unjar">Same as the kitchen</button>' : ''}<button type="button" data-a="close">Cancel</button></div></form>`;
   if (!$('dlg').open) $('dlg').showModal();
@@ -808,9 +811,13 @@ $('dlg').addEventListener('cancel', () => draft = null);
 $('dlg').addEventListener('submit', e => {
   e.preventDefault(); if (!draft) return;
   if (draft.kind === 'quit') {
-    const was = BK, k = slot, P = photosOf(was); const q = Object.keys(was.timers || {}).some(id => was.timers[id] > now() && isPhone(was, id));
-    closeDlg(); endBK(); P.forEach(picDrop); render(); scrollTo(0, 0);
-    return toast(q ? 'Recipe ended. Stop the timer in the Clock app too' : 'Recipe ended', () => { const f = BKS[k] ? freeSlot() : k; if (!f) return toast('Bake or end another bread first'); BKS[f] = was; store.set('state/' + f, was); slot = f; sel(); render(); });
+    const was = BK, k = slot, P = photosOf(was), u = usedHere(), back = canReturn(u) && new FormData(e.target).get('starter') === 'jar'; const q = Object.keys(was.timers || {}).some(id => was.timers[id] > now() && isPhone(was, id));
+    closeDlg(); endBK(); P.forEach(picDrop);
+    // Used up: marked, so a new dough soon after logs its own starter and doesn't take this for the same dough
+    const putU = x => { EV = [...EV.filter(y => y.id !== u.id), x]; const { id, ...r } = x; store.set('events/' + id, r); };
+    if (back) drop(u.id); else if (u) putU({ ...u, gone: true });
+    render(); scrollTo(0, 0);
+    return toast(q ? 'Recipe ended. Stop the timer in the Clock app too' : back ? `Recipe ended. ${+u.g} g is back in the jar` : 'Recipe ended', () => { const f = BKS[k] ? freeSlot() : k; if (!f) return toast('Bake or end another bread first'); if (u) putU(u); BKS[f] = was; store.set('state/' + f, was); slot = f; sel(); render(); });
   }
   if (draft.kind === 'account') return accountSend(Object.fromEntries(new FormData(e.target)));
   if (['bread', 'share', 'recipe', 'mine'].includes(draft.kind)) return ({ bread: saveBread, share: sendShare, recipe: sendRec, mine: sendMine })[draft.kind](Object.fromEntries(new FormData(e.target)));
@@ -1392,7 +1399,7 @@ function acc(a, k) {
 
 // ---------- a new version comes by itself, on the website. stamp.sh writes BUILD here and in index.html at every commit.
 // The page is only reloaded when nothing can be lost: no timer that this page must ring, nothing half written, open or unsaved
-const BUILD = 'e635d8085241', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
+const BUILD = 'dcdc4234351a', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
 for (const t of ['pointerdown', 'keydown', 'input']) document.addEventListener(t, () => touched = now(), true);
 document.addEventListener('click', e => { if (e.target.type === 'file') touched = now() + 3 * 60e3; }, true); // the camera hides the page: coming back with a photo is not a quiet moment
 const calm = back => ready && !gate && (EV.length || who) && !running().some(x => !x.q) && !alarm && !trial && !$('dlg').open && !sheet && !reacts && !press && !pend && !still && !leaving && !queued && !$('toast').innerHTML && !(who && !synced)

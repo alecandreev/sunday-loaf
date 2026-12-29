@@ -252,7 +252,7 @@
   }
 
   // Starter already logged as used shortly before a bake was started: the same dough, so it must not count twice
-  const usedBefore = (events, start, skip) => events.filter(e => e.kind === 'used' && !(skip || []).includes(e.id) && e.t <= start && start - e.t < 12 * H).sort((a, b) => b.t - a.t)[0] || null;
+  const usedBefore = (events, start, skip) => events.filter(e => e.kind === 'used' && !e.gone && !(skip || []).includes(e.id) && e.t <= start && start - e.t < 12 * H).sort((a, b) => b.t - a.t)[0] || null;
 
   // The weekdays bread is baked on, 0 = Sunday. A wish: where the jar stands never changes it. Baking every day, it lives on the counter.
   const bakeDays = s => s.days?.length ? s.days : s.every === 'week' ? [0] : [0, 1, 2, 3, 4, 5, 6];
