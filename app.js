@@ -125,11 +125,19 @@ const mix = x => `keep ${x.seed} g, add ${x.add} g flour and ${x.water} g water`
 const line = x => x.seed ? `${mix(x)[0].toUpperCase() + mix(x).slice(1)}. Makes ${x.total} g.` : x.kind === 'mix' ? `Uses ${x.need} g of starter. Leave the rest in the jar.` : x.kind === 'bake' ? (x.same ? 'After its second rise, 1 to 3 hours' : x.eve ? `After at least ${restH(0)} hours in the fridge` : 'Straight from the fridge into a hot pot') : x.kind.startsWith('fridge') ? 'Once you see small bubbles' : '';
 
 // The hours in which the feed before a dough still fits the time the dough is mixed: late enough not to have sunk much, early enough to have risen
-// When the starter is best for a dough: around its top, an hour to each side. Later it still works, but more slowly
+// When the starter is best for a dough: from its top and an hour on. Before that it is not as strong yet, later it still works, but more slowly
 const hrs = h => { h = Math.max(.5, Math.round(h * 2) / 2); return h === .5 ? 'half an hour' : h === 1 ? 'an hour' : `${Math.floor(h) || ''}${h % 1 ? '½' : ''} hours`; };
-const bestLine = w => { const n = now(); return n >= w.last ? '' : n < w.from ? `Best for dough around ${when(w.best)}, give or take an hour` : n <= w.to ? `At its best for dough until ${when(w.to)}` : `Its best for dough was around ${when0(near(w.best))}. Use it soon`; };
-// The time chosen for the dough against that. Nothing when it fits
-const offBest = (w, t) => t > w.to + .2 * H ? `That’s ${hrs((t - w.best) / H)} after the starter is at its best, so the dough may rise more slowly.` : t < w.from - .2 * H ? `That’s ${hrs((w.best - t) / H)} before the starter is at its best, so the dough may rise more slowly.` : '';
+// How far a time is from that, in a few words. Nothing when it fits: the best time is an estimate, so an hour to each side is close enough
+const offBy = (w, t) => t > w.best + 1.2 * H ? `${hrs((t - w.best) / H)} after its best` : t < w.best - 1.2 * H ? `${hrs((w.best - t) / H)} before its best` : '';
+const offBest = (w, t) => (o => o ? `That’s ${o}, so the dough may rise more slowly.` : '')(offBy(w, t));
+// The banner says it in two short lines, the same way as the temperature: when the starter is best, and when the dough is planned. Tap the last one to move it
+const clock1 = t => `${dayDiff(t) ? dname(near(t)) + ' ' : ''}${hm(near(t))}`;
+function bestRows(p, a) {
+  const w = a.win, n = now(), x = p.steps[0], mix = p.st.loc === 'counter' && !p.paused && x?.kind === 'mix' && !x.now ? x : null; let o = '';
+  if (w && !a.low && n < w.last && x?.kind === 'mix') o += `<div class="line"><b>Best for dough</b><em>${n < w.best ? clock1(w.best) : n <= w.to ? `Now, until ${hm(near(w.to))}` : `Was ${clock1(w.best)}`}</em></div>`;
+  if (mix) { const by = w ? offBy(w, mix.t) : ''; o += `<button class="line" data-a="once"><b>Mix the dough${by ? `<small>${by}</small>` : ''}</b><span>${clock1(mix.t)}</span></button>`; }
+  return o;
+}
 function feedRange(p, x) {
   const m = p.steps.find(s => s.kind === 'mix' && s.t > x.t), pk = E.kitPeak(S, x.r, p.T) * H, h = H / 2; if (!m) return '';
   const a = Math.max(Math.ceil(Math.max(now(), m.t - pk - H) / h) * h, E.at(x.t, 5)), z = Math.min(Math.floor((m.t - pk + Math.min(H, .15 * pk)) / h) * h, E.at(x.t, 23));
@@ -165,7 +173,7 @@ function starterBox() {
   if (w) {
     const old = EV.filter(e => e.kind === 'feed' && e.t < f.t).sort((a, b) => b.t - a.t)[0], gap = old ? (f.t - old.t) / H : 0;
     x += `<div class="set"><div><b>Fed ${when0(f.t)}</b>${f.flour != null ? `<br><span class="soft small">${f.kept != null ? `${+f.kept} g starter, ` : ''}${+f.flour} g flour, ${+f.water} g water</span>` : ''}</div><button data-a="edit:${esc(f.id)}">Edit</button></div>`;
-    x += n < w.from ? say('win', `Best for dough around ${when(w.best)}`, 'An hour before or after is fine too.') : n <= w.to ? say('win', `At its best for dough until ${when(w.to)}`) : n <= w.last ? say('win', `Its best was around ${when0(near(w.best))}`, 'It still works, but the dough may rise more slowly.') : say('win', `Its best was around ${when0(near(w.best))}`, 'By now it is sour and weak, and the dough rises slowly.');
+    x += n < w.best ? say('win', `Best for dough around ${when(w.best)}`, 'Up to an hour later is just as good. Before that, it isn’t quite as strong yet.') : n <= w.to ? say('win', `At its best for dough until ${when(w.to)}`) : n <= w.last ? say('win', `Its best was around ${when0(near(w.best))}`, 'It still works, but the dough may rise more slowly.') : say('win', `Its best was around ${when0(near(w.best))}`, 'By now it is sour and weak, and the dough rises slowly.');
     if (gap > 22 && gap < 72) x += say('gap', `It waited ${Math.round(gap)} hours for that feed`, 'A hungry starter can be slow afterwards. Be sure it has doubled before you use it.');
   }
   x += `<div><b>How does it look?</b><div class="looks">${[['early', 'Not doubled yet'], ['up', 'It has doubled'], ['sunk', 'It has sunk again']].map(([k, t]) => `<button data-a="saw:${k}" aria-pressed="${look === k}">${t}</button>`).join('')}</div></div>`;
@@ -209,11 +217,11 @@ function nowCard(p) {
   }
   const when = `${long(x.t)} at ${hm(near(x.t))}`;
   if (st.loc === 'fridge') return { h: 'Leave it in the fridge', body: `<p>Nothing to do. Take it out <b>${when}</b> to have bread on ${new Date(p.day).toLocaleDateString('en-GB', { weekday: 'long' })}.</p>`, btn: '' };
-  const range = x.kind === 'build' && feedRange(p, x), W = x.kind === 'mix' && E.ready(st, S, n), bad = W ? offBest(W, x.t) : '';
+  const range = x.kind === 'build' && feedRange(p, x);
   // Just fed, or the next thing isn't a feed: nothing to log now. A mistake is put right in the diary
   const fresh = !x.seed || (st.feed && !st.usedSince && age < 4);
   const w = st.usedSince && x.seed ? 'No feed right now' : { mix: E.activity(st, p.T, n, S).f > 1.25 ? 'Leave it on the counter' : 'Let it rise', fridge: 'Let it wake up a little', build: 'Leave it on the counter', feed: 'Leave it on the counter' }[x.kind] || 'Leave it for now';
-  return { h: w, body: x.seed ? `<p><b>Next feed ${when}</b></p>${grams(x, water(p, x))}` : `<p>Next: <b>${ttl(x)[0].toLowerCase() + ttl(x).slice(1)}, ${when}</b></p>${bad ? `<p>${bad} <button class="txt" data-a="once">Change the time</button></p>` : ''}`, tips: feedTips(p, x, [range ? `${range} <button class="txt" data-a="once">Pick another time</button>` : x.kind === 'build' ? 'Doesn’t the time fit? <button class="txt" data-a="once">Pick another time</button>' : '']), btn: fresh ? '' : B('dlg:feed', 'I fed it', 'ghost') };
+  return { h: w, body: x.seed ? `<p><b>Next feed ${when}</b></p>${grams(x, water(p, x))}` : x.kind === 'mix' ? '' : `<p>Next: <b>${ttl(x)[0].toLowerCase() + ttl(x).slice(1)}, ${when}</b></p>`, tips: feedTips(p, x, [range ? `${range} <button class="txt" data-a="once">Pick another time</button>` : x.kind === 'build' ? 'Doesn’t the time fit? <button class="txt" data-a="once">Pick another time</button>' : '']), btn: fresh ? '' : B('dlg:feed', 'I fed it', 'ghost') };
 }
 const EVT = e => e.kind === 'feed' ? (e.kept != null && e.flour != null ? `Fed: kept ${+e.kept} g, added ${+e.flour} g flour, ${+e.water} g water` : e.flour != null && e.water != null ? `Fed: added ${+e.flour} g flour, ${+e.water} g water` : 'Fed, amounts not noted') : e.kind === 'start' ? `Started here${e.g ? ` with ${+e.g} g` : ''}, ${e.loc === 'fridge' ? 'in the fridge' : 'on the counter'}${e.guess ? ', last feed unknown' : ''}` : e.kind === 'in' ? 'Into the fridge' : e.kind === 'out' ? 'Out of the fridge' : `Used ${+e.g} g for dough`;
 
@@ -302,7 +310,7 @@ function saveJar(v, after) {
   let pace = E.paceOf(S); if (!early && pace !== 1) { const k = 2 ** ((T - E.jarAt(S, n)) / 8); pace = pace > 1 ? Math.max(1, Math.min(pace, pace * k)) : Math.min(1, Math.max(pace, pace * k)); }
   closeDlg(); saveS({ jar, ...(was.pace ? { pace: pace === 1 ? null : Math.round(pace * 100) / 100 } : {}) }); jarTold(`${deg(T)} saved`, was);
 }
-const jarTold = (t, was) => { const n = now(), w = E.ready(E.derive(EV, n), S, n); toast(`${t}.${S.jar?.pre && !E.isEarly(S.jar, E.derive(EV, n).feed) ? ' Now press “I fed it”' : w && n < w.from ? ` Best for dough around ${when(w.best)}` : ' The times follow it'}`, () => saveS(was)); };
+const jarTold = (t, was) => { const n = now(), w = E.ready(E.derive(EV, n), S, n); toast(`${t}.${S.jar?.pre && !E.isEarly(S.jar, E.derive(EV, n).feed) ? ' Now press “I fed it”' : w && n < w.best ? ` Best for dough around ${when(w.best)}` : ' The times follow it'}`, () => saveS(was)); };
 function starterPage() {
   const n = now(), p = E.plan(EV, eff(), n), a = E.activity(p.st, p.T, n, S), c = nowCard(p), tm = p.steps.filter(x => dayDiff(x.t) === 1), est = E.kitchen({ ...S, temp: null }, n);
   if (!p.st.loc) return setup();
@@ -319,7 +327,7 @@ function starterPage() {
   const off = back.day < p.day && back.m0 > n;
   const skip = p.paused ? '<h2>Next bread</h2><p class="soft">Paused while the starter is in the fridge</p>' : `<h2>Next bread</h2><p>Mix the dough ${long(p.mixAt)} at ${hm(near(p.mixAt))}${S.once?.day === E.ymd(p.m0) ? ', only this time' : ''}</p>${p.daily ? manyRow() : ''}<div class="row acts"><button data-a="once">Change time</button><button data-a="skip">Skip it</button>${off ? `<button data-a="noskip:${E.ymd(back.day)}">Don’t skip ${long(back.m0)}</button>` : ''}</div>`;
   const row = (x, only) => `<li class="${x.kind === 'bake' ? 'bread' : ''}"><time>${only === true ? (x.kind === 'bake' ? bakeTime(x) : hm(near(x.t))) : `${dname(near(x.t))}<br><span class="soft small">${x.kind === 'bake' ? '' : hm(near(x.t))}</span>`}</time><div><b>${ttl(x)}</b><br><span class="soft">${line(x)}</span></div></li>`;
-  return `<div class="hero"><div class="in">${p.st.loc ? `<div class="where" role="group" aria-label="Where the starter is">${[['counter', 'On the counter'], ['fridge', 'In the fridge']].map(([k, t]) => `<button data-a="loc:${k}" aria-pressed="${p.st.loc === k}"${pend?.k === k ? ' data-wait' : ''}>${t}</button>`).join('')}</div>` : ''}<div class="say"><h1>${c.h}</h1><p class="small">${esc(a.text)}${a.win && !a.low && bestLine(a.win) ? `.<br>${bestLine(a.win)}` : ''}</p></div>${jar(a, p.st.loc === 'fridge', a.fedAt ? `fed ${dayDiff(a.fedAt) ? new Date(a.fedAt).toLocaleDateString('en-GB', { weekday: 'short' }) : hm(a.fedAt)}` : '')}<div class="wide">${c.body}${c.btn ? `<div class="row acts">${c.btn}</div>` : ''}${(x => x ? `<div class="extra">${x}</div>` : '')((c.tips || '') + jarRow(p))}</div></div></div>
+  return `<div class="hero"><div class="in">${p.st.loc ? `<div class="where" role="group" aria-label="Where the starter is">${[['counter', 'On the counter'], ['fridge', 'In the fridge']].map(([k, t]) => `<button data-a="loc:${k}" aria-pressed="${p.st.loc === k}"${pend?.k === k ? ' data-wait' : ''}>${t}</button>`).join('')}</div>` : ''}<div class="say"><h1>${c.h}</h1><p class="small">${esc(a.text)}</p></div>${jar(a, p.st.loc === 'fridge', a.fedAt ? `fed ${dayDiff(a.fedAt) ? new Date(a.fedAt).toLocaleDateString('en-GB', { weekday: 'short' }) : hm(a.fedAt)}` : '')}<div class="wide">${c.body}${c.btn ? `<div class="row acts">${c.btn}</div>` : ''}${(x => x ? `<div class="extra">${x}</div>` : '')((c.tips || '') + bestRows(p, a) + jarRow(p))}</div></div></div>
   ${SLOTS.some(k => BKS[k]) ? `<section class="band"><div class="in"><h2>${SLOTS.filter(k => BKS[k]).length > 1 ? 'Your breads' : 'Your bread'}</h2><div class="cards">${SLOTS.filter(live).map(k => `<div class="set"><div><b>${breadBox(BKS[k])}</b><br><span class="soft">${breadLine(BKS[k])}</span></div><button data-a="bake:${k}">${bakeNow(BKS[k]) ? 'Bake it' : 'Continue'}</button></div>`).join('')}${keptRows()}</div>${freeSlot() ? '<button data-a="another">Start a new recipe</button>' : ''}</div></section>` : ''}${p.st.loc ? `<section><div class="in">${skip}</div></section>${p.paused ? '' : `<section><div class="in"><div class="pages"><div class="paper"><h2>Plan</h2>${td.length ? `<h3>Today<span>${pday(n)}</span></h3><ul class="tl">${td.map(x => row(x, true)).join('').replace(GRAMS, '$1\u00a0g')}</ul>` : ''}${tm.length || breadTm() ? `<h3>Tomorrow<span>${pday(n + DAY)}</span></h3><ul class="tl">${breadTm() ? `<li class="bread"><time>${SLOTS.some(k => BKS[k]?.eve && BKS[k].mode === 'night') ? 'Evening' : todayAt(n + DAY)}</time><div><b>Bake today’s bread</b><br><span class="soft">${bakeSpan()}</span></div></li>` : ''}${tm.map(x => row(x, true)).join('').replace(GRAMS, '$1\u00a0g')}</ul>` : ''}${later}</div></div></div></section>`}` : ''}
   ${saveOnline()}<section><div class="in">
   ${fold('set', 'Settings', `${p.paused ? 'Baking is paused' : `Baking ${daysText(E.bakeDays(S))}`}, kitchen ${deg(p.K)}`, `
@@ -386,7 +394,7 @@ function odMove(k, d) {
 function drawOnce() {
   const p = odPlan(), [f, m] = odSteps(p), usual = E.plan(EV, { ...eff(), once: null }, now()), D = t => `${dname(t)} ${hm(near(t))}`;
   const st = (k, title, t) => `<div class="set"><div><b>${title}</b><br><span class="soft small">${dname(t)}</span></div><div class="step"><button type="button" data-a="od:${k}:-1" aria-label="Earlier"${odMove(k, -1) ? '' : ' disabled'}>−</button><b>${hm(near(t))}</b><button type="button" data-a="od:${k}:1" aria-label="Later"${odMove(k, 1) ? '' : ' disabled'}>+</button></div></div>`;
-  const pk = f && E.kitPeak(S, f.r, od.T) * H, w = f ? { best: f.t + pk, from: f.t + pk - Math.min(H, .15 * pk), to: f.t + pk + H } : E.ready(p.st, S, now());
+  const pk = f && E.kitPeak(S, f.r, od.T) * H, w = f ? { best: f.t + pk } : E.ready(p.st, S, now());
   const html = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>When will you mix the dough?</h2>
   ${f ? st('feed', 'Feed the starter', f.t) : ''}${st('mix', 'Mix the dough', m.t)}
   ${w ? `<p><b>The starter is best around ${when(w.best)}.</b><br>${offBest(w, m.t) || 'Your time fits.'}</p>` : ''}${od.last !== undefined && !odMove('mix', 1) ? '<p>Don’t mix it any later.<br>The starter is getting weak.</p>' : ''}
@@ -1413,7 +1421,7 @@ function acc(a, k) {
 
 // ---------- a new version comes by itself, on the website. stamp.sh writes BUILD here and in index.html at every commit.
 // The page is only reloaded when nothing can be lost: no timer that this page must ring, nothing half written, open or unsaved
-const BUILD = '544e463456f1', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
+const BUILD = 'aaaf4e36a2ec', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
 for (const t of ['pointerdown', 'keydown', 'input']) document.addEventListener(t, () => touched = now(), true);
 document.addEventListener('click', e => { if (e.target.type === 'file') touched = now() + 3 * 60e3; }, true); // the camera hides the page: coming back with a photo is not a quiet moment
 const calm = back => ready && !gate && (EV.length || who) && !running().some(x => !x.q) && !alarm && !trial && !$('dlg').open && !sheet && !reacts && !press && !pend && !still && !leaving && !queued && !$('toast').innerHTML && !(who && !synced)

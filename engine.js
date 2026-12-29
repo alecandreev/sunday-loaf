@@ -60,13 +60,13 @@
   // How fast this baker's own starter is next to the model: 1 = the same, 1.2 = a fifth slower. Learned from what the jar looked like in step 1 (settings.pace)
   const paceOf = s => Math.max(.6, Math.min(1.7, s?.pace || 1));
   // It works for a dough from .9 of the way to its peak (doubled) until 1.6 times that long, 4 to 6 hours after the peak in most kitchens: the limits of the plan.
-  // But it is at its best at the peak, an hour to each side (The Sourdough Journey), and that is what the baker is told. SUNK: from here it has visibly fallen
+  // But it is at its best from the peak and about an hour on (The Sourdough Journey), and that is what the baker is told. SUNK: from here it has visibly fallen
   const UP = .9, SUNK = 1.3, LAST = 1.6, AIM = .5; // a feed is sized so the top comes at most half an hour before the dough is mixed, when it can
   const ratioOf = f => f && f.kept ? Math.max(1, Math.min(5, f.flour / f.kept)) : 3;
   function ready(st, s, now) {
     const f = st.feed; if (!f || f.guess || st.loc !== 'counter') return null;
     const p = kit(s).peak(ratioOf(f), jarFor(s, now, f)) * H;
-    return { fed: f.t, p, best: f.t + p, from: f.t + p - Math.min(H, .15 * p), to: f.t + p + H, last: f.t + LAST * p };
+    return { fed: f.t, p, best: f.t + p, to: f.t + p + H, last: f.t + LAST * p };
   }
   // What was seen in the jar moves the pace most of the way to what fits: 'early' not doubled yet, 'up' doubled, 'sunk' risen and fallen again
   function learn(s, st, now, saw) {
