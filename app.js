@@ -128,7 +128,7 @@ const line = x => x.seed ? `${mix(x)[0].toUpperCase() + mix(x).slice(1)}. Makes 
 function feedRange(p, x) {
   const m = p.steps.find(s => s.kind === 'mix' && s.t > x.t), pk = E.kitPeak(S, x.r, p.T) * H, H1 = t => Math.ceil(t / H) * H; if (!m) return '';
   const a = Math.max(H1(now()), H1(m.t - 1.5 * pk), E.at(x.t, 5)), z = Math.min(Math.floor((m.t - Math.max(E.times(S, p.T).lo * H, .9 * pk)) / H) * H, E.at(x.t, 23));
-  return z - a >= 2 * H ? `Not home then? Any time from ${hm(a)} to ${hm(z)} works.` : '';
+  return z - a >= 2 * H ? `Not home at ${hm(near(x.t))}? Any time from ${hm(a)} to ${hm(z)} works.` : '';
 }
 // The jar, drawn picture by picture (art/jar0-15.webp): 0-4 more and more risen, 6 fallen with streaks on the glass, 10 just starting to sink.
 // The band marks the height right after feeding; twice that is the peak. play.js uses the other pictures.
@@ -141,9 +141,13 @@ function jar(a, fridge, label) {
 
 // ---------- starter side
 const topUp = p => Math.ceil(Math.max(50, p.need + 30 - p.short, p.short * 2) / (1 + E.hyd(S)) / 5) * 5, wet = f => Math.round(f * E.hyd(S));
-const grams = x => x.seed ? `<div class="grams"><div><b>${x.seed} g</b><span>keep</span></div><div><b>${x.add} g</b><span>add flour</span></div><div><b>${x.water} g</b><span>add water</span></div></div>` : '';
+const grams = (x, w = 'add water') => x.seed ? `<div class="grams"><div><b>${x.seed} g</b><span>keep</span></div><div><b>${x.add} g</b><span>add flour</span></div><div><b>${x.water} g</b><span>${w}</span></div></div>` : '';
 // A warm jar gets cold water so it doesn't top too early in the night, a cooler one lukewarm water to get going
-const tip = (p, x) => x.seed ? `<p>Use ${p.T >= 24 && !x.quick && x.kind !== 'out' ? 'cold tap water' : 'lukewarm water, 24 to 25 °C'}. Rest the lid loosely on the jar, so the top doesn’t dry out.</p>` : '';
+const coldW = (p, x) => p.T >= 24 && !x.quick && x.kind !== 'out';
+const tip = (p, x) => x.seed ? `<p>Use ${coldW(p, x) ? 'cold tap water' : 'lukewarm water, 24 to 25 °C'}. Rest the lid loosely on the jar, so the top doesn’t dry out.</p>` : '';
+// The banner shows only what to do. The how and why of a feed is folded away under it
+const feedTips = (p, x, L) => x.seed ? `<details class="tips" data-k="tips" ${opened.has('tips') ? 'open' : ''}><summary><b>Tips for this feed</b></summary><ul>${[coldW(p, x) ? 'Use water straight from the cold tap. The jar is warm, and cold water keeps it from rising too early.' : 'Use lukewarm water, 24 to 25 °C. It helps the starter get going.', 'Rest the lid loosely on the jar, so the top doesn’t dry out.', x.now || p.st.usedSince ? few(p.st, x) : '', ...L].filter(Boolean).map(t => `<li>${t}</li>`).join('')}</ul></details>` : '';
+const water = (p, x) => coldW(p, x) ? 'cold water' : 'lukewarm water';
 const few = (st, x) => st.jar == null || !x.seed || st.jar - x.seed >= 10 ? '' : `If you have less than ${x.seed} g, use all of it. The flour and water stay the same.`;
 const day0 = t => `${long(near(t))} at ${hm(near(t))}`;
 // The plan as it is once the starter for this dough is taken out of the jar
@@ -185,10 +189,10 @@ function nowCard(p) {
   // Only what to do at the next feed. What was done is in the diary
   if (p.paused) return { h: 'Resting in the fridge', body: `<p>Baking is paused. Take it out <b>${x.now ? 'today' : `${long(x.t)} at ${hm(near(x.t))}`}</b>, and the next bread is on ${new Date(p.day).toLocaleDateString('en-GB', { weekday: 'long' })}.</p>`, btn: B('dlg:feed', 'I took it out and fed it', 'ghost') };
   if (x.now) {
-    const k = x.kind; let why = '', btn = B('dlg:feed', 'I fed it');
+    const k = x.kind, more = []; let why = '', btn = B('dlg:feed', 'I fed it');
     const mixing = p.steps.find(s => s.kind === 'mix'), at = t => `${long(near(t))} at ${hm(near(t))}`;
     if (k === 'out') { why = 'Then leave it on the counter.' + (p.late ? ' It may be weak for the first bread. If it hasn’t doubled by then, wait a day.' : ''); btn = B('dlg:feed', 'It’s out and fed'); }
-    if (k === 'feed') why = x.pre ? 'Then it goes in the fridge.' : x.between ? 'No dough from it today, so a small meal keeps it strong until the next feed.' : st.feed?.guess || age > 60 ? 'Pour off any dark liquid first. Throw it out if you see mould.' : age > 30 ? `The last feed I know of was ${ago(age)} ago.` : p.daily ? '' : 'Wait until it has risen and started to sink.';
+    if (k === 'feed') why = x.pre ? 'Then it goes in the fridge.' : x.between ? (more.push('No dough from it today, so a small meal keeps it strong until the next feed.'), '') : st.feed?.guess || age > 60 ? 'Pour off any dark liquid first. Throw it out if you see mould.' : age > 30 ? `The last feed I know of was ${ago(age)} ago.` : p.daily ? '' : 'Wait until it has risen and started to sink.';
     if (k === 'build') why = p.late && !x.quick ? `A little late, so mix the dough around ${hm(near(mixing.t))}.` : `Ready for the dough ${at(mixing.t)}.`;
     if (k === 'after') why = p.steps[1]?.kind === 'fridge' ? `In the fridge when you see small bubbles, around ${hm(near(p.steps[1].t))}.` : '';
     if (k === 'fridge') { why = 'When you see small bubbles.'; btn = B('in', 'It’s in the fridge'); }
@@ -196,7 +200,7 @@ function nowCard(p) {
     const ask = ['out', 'feed', 'build', 'after', 'after2'].includes(k), no = ask && S.notFed >= Math.max(x.due - .5 * H, st.feed ? st.feed.t : 0) && n - S.notFed < 12 * H;
     if (no) why = `<b>Not fed yet, noted at ${hm(S.notFed)}.</b> Tell me when you have, and the plan moves with you.`;
     if (ask && !no) btn += k === 'build' ? B('once', 'Not now', 'ghost') : B('notfed', 'I haven’t fed it', 'ghost');
-    return { h: ttl(x), body: grams(x) + (few(st, x) ? `<p>${few(st, x)}</p>` : '') + tip(p, x) + (why ? `<p>${why}</p>` : ''), btn: btn + (k === 'mix' ? (p.short != null ? '' : B('dlg:feed', 'I fed it', 'ghost')) : k === 'fridge' ? B('stay:counter', 'Keep it out', 'ghost') : '') };
+    return { h: ttl(x), body: grams(x, water(p, x)) + (why ? `<p>${why}</p>` : ''), tips: feedTips(p, x, more), btn: btn + (k === 'mix' ? (p.short != null ? '' : B('dlg:feed', 'I fed it', 'ghost')) : k === 'fridge' ? B('stay:counter', 'Keep it out', 'ghost') : '') };
   }
   const when = `${long(x.t)} at ${hm(near(x.t))}`;
   if (st.loc === 'fridge') return { h: 'Leave it in the fridge', body: `<p>Nothing to do. Take it out <b>${when}</b> to have bread on ${new Date(p.day).toLocaleDateString('en-GB', { weekday: 'long' })}.</p>`, btn: '' };
@@ -204,7 +208,7 @@ function nowCard(p) {
   // Just fed, or the next thing isn't a feed: nothing to log now. A mistake is put right in the diary
   const fresh = !x.seed || (st.feed && !st.usedSince && age < 4);
   const w = st.usedSince && x.seed ? 'No feed right now' : { mix: E.activity(st, p.T, n, S).f > 1.25 ? 'Leave it on the counter' : 'Let it rise', fridge: 'Let it wake up a little', build: 'Leave it on the counter', feed: 'Leave it on the counter' }[x.kind] || 'Leave it for now';
-  return { h: w, body: x.seed ? `<p><b>Next feed ${when}</b></p>${grams(x)}${st.usedSince && few(st, x) ? `<p>${few(st, x)}</p>` : ''}${tip(p, x)}${range ? `<p>${range}</p>` : ''}` : `<p>Next: <b>${ttl(x)[0].toLowerCase() + ttl(x).slice(1)}, ${when}</b></p>`, btn: (fresh ? '' : B('dlg:feed', 'I fed it', 'ghost')) + (x.kind === 'build' ? B('once', 'Pick another time', 'ghost') : '') };
+  return { h: w, body: x.seed ? `<p><b>Next feed ${when}</b></p>${grams(x, water(p, x))}` : `<p>Next: <b>${ttl(x)[0].toLowerCase() + ttl(x).slice(1)}, ${when}</b></p>`, tips: feedTips(p, x, [range ? `${range} <button class="txt" data-a="once">Pick another time</button>` : x.kind === 'build' ? 'Doesn’t the time fit? <button class="txt" data-a="once">Pick another time</button>' : '']), btn: fresh ? '' : B('dlg:feed', 'I fed it', 'ghost') };
 }
 const EVT = e => e.kind === 'feed' ? (e.kept != null && e.flour != null ? `Fed: kept ${+e.kept} g, added ${+e.flour} g flour, ${+e.water} g water` : e.flour != null && e.water != null ? `Fed: added ${+e.flour} g flour, ${+e.water} g water` : 'Fed, amounts not noted') : e.kind === 'start' ? `Started here${e.g ? ` with ${+e.g} g` : ''}, ${e.loc === 'fridge' ? 'in the fridge' : 'on the counter'}${e.guess ? ', last feed unknown' : ''}` : e.kind === 'in' ? 'Into the fridge' : e.kind === 'out' ? 'Out of the fridge' : `Used ${+e.g} g for dough`;
 
@@ -278,10 +282,11 @@ function starter() {
   try { return starterPage(); } finally { EV = ev; }
 }
 // How warm the starter is. It decides how fast it rises, and so when to feed it and when to mix
-function jarRow(p) {
-  if (p.st.loc !== 'counter') return ''; const J = S.jar, T = deg(E.jarAt(S, now())), w = J && E.steady(S), early = E.isEarly(J, p.st.feed), at = t => `${dayDiff(t) ? dname(t) : 'today'} at ${hm(t)}`;
-  return `<div class="set jart"><div><b>Starter temperature</b><br><span class="small">${early ? `${deg(J.T)} just after the feed` : !w ? `Counted as ${T}, like the kitchen` : deg(w.T) === T ? `${T}, measured ${at(w.t)}` : `About ${T} now. It was ${deg(w.T)} on ${pday(w.t)}`}</span></div><button class="ghost" data-a="dlg:jar">${J ? 'Change' : 'Add'}</button></div>`;
+function jarWarm(p) {
+  const J = S.jar, T = deg(E.jarAt(S, now())), w = J && E.steady(S), at = t => `${dayDiff(t) ? dname(t) : 'today'} at ${hm(t)}`;
+  return E.isEarly(J, p.st.feed) ? [deg(J.T), `${deg(J.T)} just after the feed`] : [T, !w ? `Counted as ${T}, like the kitchen` : deg(w.T) === T ? `${T}, measured ${at(w.t)}` : `About ${T} now. It was ${deg(w.T)} on ${pday(w.t)}`];
 }
+const jarRow = p => p.st.loc !== 'counter' ? '' : `<button class="line" data-a="dlg:jar"><b>Starter temperature</b><span>${S.jar ? jarWarm(p)[0] : 'Add'}</span></button>`;
 function saveJar(v) {
   const n = now(), T = Math.round(parseFloat(String(v).replace(',', '.')) * 2) / 2, f = E.derive(EV, n).feed, was = { jar: S.jar || null, pace: S.pace || null }; if (!(T >= 10 && T <= 35)) return 'Write a temperature between 10 and 35.';
   const early = !!f && !f.guess && f.kind === 'feed' && n - f.t < H, prev = S.jar && E.steady(S) || null, jar = early ? { T, t: n, early, was: prev } : { T, t: n };
@@ -306,7 +311,7 @@ function starterPage() {
   const off = back.day < p.day && back.m0 > n;
   const skip = p.paused ? '<h2>Next bread</h2><p class="soft">Paused while the starter is in the fridge</p>' : `<h2>Next bread</h2><p>Mix the dough ${long(p.mixAt)} at ${hm(near(p.mixAt))}${S.once?.day === E.ymd(p.m0) ? ', only this time' : ''}</p>${p.daily ? manyRow() : ''}<div class="row acts"><button data-a="once">Change time</button><button data-a="skip">Skip it</button>${off ? `<button data-a="noskip:${E.ymd(back.day)}">Don’t skip ${long(back.m0)}</button>` : ''}</div>`;
   const row = (x, only) => `<li class="${x.kind === 'bake' ? 'bread' : ''}"><time>${only === true ? (x.kind === 'bake' ? bakeTime(x) : hm(near(x.t))) : `${dname(near(x.t))}<br><span class="soft small">${x.kind === 'bake' ? '' : hm(near(x.t))}</span>`}</time><div><b>${ttl(x)}</b><br><span class="soft">${line(x)}</span></div></li>`;
-  return `<div class="hero"><div class="in">${p.st.loc ? `<div class="where" role="group" aria-label="Where the starter is">${[['counter', 'On the counter'], ['fridge', 'In the fridge']].map(([k, t]) => `<button data-a="loc:${k}" aria-pressed="${p.st.loc === k}"${pend?.k === k ? ' data-wait' : ''}>${t}</button>`).join('')}</div>` : ''}<div class="say"><h1>${c.h}</h1><p class="small">${esc(a.text)}${a.win && !a.low && n < a.win.to ? n < a.win.from ? `.<br>Ready for dough from ${fromTo(a.win.from, a.win.to)}` : `.<br>Ready for dough until ${when(a.win.to)}` : ''}</p></div>${jar(a, p.st.loc === 'fridge', a.fedAt ? `fed ${dayDiff(a.fedAt) ? new Date(a.fedAt).toLocaleDateString('en-GB', { weekday: 'short' }) : hm(a.fedAt)}` : '')}<div class="wide">${c.body}${c.btn ? `<div class="row acts">${c.btn}</div>` : ''}${jarRow(p)}</div></div></div>
+  return `<div class="hero"><div class="in">${p.st.loc ? `<div class="where" role="group" aria-label="Where the starter is">${[['counter', 'On the counter'], ['fridge', 'In the fridge']].map(([k, t]) => `<button data-a="loc:${k}" aria-pressed="${p.st.loc === k}"${pend?.k === k ? ' data-wait' : ''}>${t}</button>`).join('')}</div>` : ''}<div class="say"><h1>${c.h}</h1><p class="small">${esc(a.text)}${a.win && !a.low && n < a.win.to ? n < a.win.from ? `.<br>Ready for dough from ${fromTo(a.win.from, a.win.to)}` : `.<br>Ready for dough until ${when(a.win.to)}` : ''}</p></div>${jar(a, p.st.loc === 'fridge', a.fedAt ? `fed ${dayDiff(a.fedAt) ? new Date(a.fedAt).toLocaleDateString('en-GB', { weekday: 'short' }) : hm(a.fedAt)}` : '')}<div class="wide">${c.body}${c.btn ? `<div class="row acts">${c.btn}</div>` : ''}${(x => x ? `<div class="extra">${x}</div>` : '')((c.tips || '') + jarRow(p))}</div></div></div>
   ${SLOTS.some(k => BKS[k]) ? `<section class="band"><div class="in"><h2>${SLOTS.filter(k => BKS[k]).length > 1 ? 'Your breads' : 'Your bread'}</h2><div class="cards">${SLOTS.filter(live).map(k => `<div class="set"><div><b>${breadBox(BKS[k])}</b><br><span class="soft">${breadLine(BKS[k])}</span></div><button data-a="bake:${k}">${bakeNow(BKS[k]) ? 'Bake it' : 'Continue'}</button></div>`).join('')}${keptRows()}</div>${freeSlot() ? '<button data-a="another">Start a new recipe</button>' : ''}</div></section>` : ''}${p.st.loc ? `<section><div class="in">${skip}</div></section>${p.paused ? '' : `<section><div class="in"><div class="pages"><div class="paper"><h2>Plan</h2>${td.length ? `<h3>Today<span>${pday(n)}</span></h3><ul class="tl">${td.map(x => row(x, true)).join('').replace(GRAMS, '$1\u00a0g')}</ul>` : ''}${tm.length || breadTm() ? `<h3>Tomorrow<span>${pday(n + DAY)}</span></h3><ul class="tl">${breadTm() ? `<li class="bread"><time>${SLOTS.some(k => BKS[k]?.eve && BKS[k].mode === 'night') ? 'Evening' : todayAt(n + DAY)}</time><div><b>Bake today’s bread</b><br><span class="soft">${bakeSpan()}</span></div></li>` : ''}${tm.map(x => row(x, true)).join('').replace(GRAMS, '$1\u00a0g')}</ul>` : ''}${later}</div></div></div></section>`}` : ''}
   ${saveOnline()}<section><div class="in">
   ${fold('set', 'Settings', `${p.paused ? 'Baking is paused' : `Baking ${daysText(E.bakeDays(S))}`}, kitchen ${deg(p.K)}`, `
@@ -799,7 +804,7 @@ function open(kind, ev, vals) {
   const title = ask ? 'End this recipe?' : tmp ? 'How warm is the dough inside?' : jr ? 'How warm is the starter?' : ev ? { feed: 'Fed the starter', used: 'Used some starter', start: 'Where you started', in: 'Into the fridge', out: 'Out of the fridge' }[k] : k === 'feed' ? 'What did you feed it?' : 'How much did you use?';
   // The heading takes the focus, so no keyboard or calendar opens until a field is tapped
   $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>${title}</h2>
-  ${ask ? `<p>${SLOTS.filter(live).length > 1 ? `This is the bread at “${breadName(BK)}”. ` : ''}Its steps and timers are cleared, and it isn’t added to your Bread Results.</p>${canReturn(usedHere()) ? `<fieldset><legend>Where are the ${+usedHere().g} g of starter?</legend>${[['gone', 'Used in the dough'], ['jar', 'Still in the jar']].map(([v, t], i) => `<label class="opt"><input type="radio" name="starter" value="${v}"${i ? '' : ' checked'}>${t}</label>`).join('')}</fieldset>` : '<p>Your Diary stays as it is.</p>'}` : k === 'feed' ? `<div class="three">${num('kept', 'Kept (g)', sug.kept)}${num('flour', 'Flour (g)', sug.flour)}${num('water', 'Water (g)', sug.water)}</div>` : tmp ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="5" max="40" step="any" value="${val('T', BK.temps?.length ? BK.temps[BK.temps.length - 1].T : '')}"></label>` : jr ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="10" max="35" step="any"></label><p class="soft small">Best an hour or more after a feed. Right after one you mostly measure the water, so that only counts for that feed.</p>` : k === 'used' || k === 'start' ? num('g', 'Starter (g)', ev ? ev.g : p.need) : ''}
+  ${ask ? `<p>${SLOTS.filter(live).length > 1 ? `This is the bread at “${breadName(BK)}”. ` : ''}Its steps and timers are cleared, and it isn’t added to your Bread Results.</p>${canReturn(usedHere()) ? `<fieldset><legend>Where are the ${+usedHere().g} g of starter?</legend>${[['gone', 'Used in the dough'], ['jar', 'Still in the jar']].map(([v, t], i) => `<label class="opt"><input type="radio" name="starter" value="${v}"${i ? '' : ' checked'}>${t}</label>`).join('')}</fieldset>` : '<p>Your Diary stays as it is.</p>'}` : k === 'feed' ? `<div class="three">${num('kept', 'Kept (g)', sug.kept)}${num('flour', 'Flour (g)', sug.flour)}${num('water', 'Water (g)', sug.water)}</div>` : tmp ? `<label>Temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="5" max="40" step="any" value="${val('T', BK.temps?.length ? BK.temps[BK.temps.length - 1].T : '')}"></label>` : jr ? `<p>${jarWarm(p)[1]}.</p><label>New temperature in the middle (°C)<input id="f-T" name="T" type="number" inputmode="decimal" min="10" max="35" step="any"></label><p class="soft small">Best an hour or more after a feed. Right after one you mostly measure the water, so that only counts for that feed.</p>` : k === 'used' || k === 'start' ? num('g', 'Starter (g)', ev ? ev.g : p.need) : ''}
   ${ask || jr ? '' : `<label>${k === 'start' ? 'Last fed' : 'When'}<input id="f-t" name="t" type="datetime-local" max="${dt(now() + 60e3)}" value="${val('t', ev ? dt(ev.t) : '')}">${ev ? '' : '<span class="soft small">Leave it empty for right now.</span>'}</label>`}<p id="err" class="small" style="color:var(--red)" role="alert"></p>
   <div class="btns"><button class="go" type="submit" value="ok">${ask ? 'End the recipe' : 'Save'}</button>${ev ? '<button type="button" class="bad" data-a="del">Delete</button>' : ''}${tmp && BK.temps?.length ? '<button type="button" class="bad" data-a="undough">Remove last</button>' : ''}${jr && S.jar ? '<button type="button" data-a="unjar">Same as the kitchen</button>' : ''}<button type="button" data-a="close">Cancel</button></div></form>`;
   if (!$('dlg').open) $('dlg').showModal();
@@ -1158,7 +1163,7 @@ function openTalk(id, who_) { closeReacts(); faces = !!who_; sheet = id; wasAt =
 function closeTalk() { const id = sheet; if (!id) return; sheet = null; const box = $('talks'); $('app').inert = document.querySelector('nav').inert = false; box.className = 'out'; scrollTo(0, wasAt); setTimeout(() => { if (!sheet) { box.hidden = true; box.innerHTML = ''; } }, FX ? 220 : 0); document.querySelector(`#app [data-a="${faces ? 'whos' : 'talks'}:${CSS.escape(id)}"]`)?.focus({ preventScroll: true }); }
 // The keyboard lies over the page on an iPhone: lift the sheet to its top edge
 document.addEventListener('click', e => { if (sheet && e.target === $('talks')) closeTalk(); });
-const fit = () => { const v = visualViewport; if (v && sheet) { const kb = Math.max(0, innerHeight - v.height - v.offsetTop); $('talks').style.setProperty('--kb', (kb > 60 ? kb : 0) + 'px'); $('talks').style.setProperty('--vh', v.height + 'px'); } };
+const fit = () => { const v = visualViewport; if (v && sheet) { const kb = Math.max(0, $('talks').getBoundingClientRect().bottom - v.height - v.offsetTop); $('talks').style.setProperty('--kb', (kb > 60 ? kb : 0) + 'px'); $('talks').style.setProperty('--vh', v.height + 'px'); } };
 visualViewport?.addEventListener('resize', fit); visualViewport?.addEventListener('scroll', fit);
 // Pull the sheet down by its top to close it
 document.addEventListener('pointerdown', e => { const t = sheet && e.isPrimary && !e.target.closest('button') && e.target.closest('#talks .top'); if (t) { grab = { id: e.pointerId, y: e.clientY, d: 0, card: t.parentNode }; grab.card.style.transition = 'none'; } });
@@ -1399,7 +1404,7 @@ function acc(a, k) {
 
 // ---------- a new version comes by itself, on the website. stamp.sh writes BUILD here and in index.html at every commit.
 // The page is only reloaded when nothing can be lost: no timer that this page must ring, nothing half written, open or unsaved
-const BUILD = 'dcdc4234351a', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
+const BUILD = '3ea8d4a5312f', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
 for (const t of ['pointerdown', 'keydown', 'input']) document.addEventListener(t, () => touched = now(), true);
 document.addEventListener('click', e => { if (e.target.type === 'file') touched = now() + 3 * 60e3; }, true); // the camera hides the page: coming back with a photo is not a quiet moment
 const calm = back => ready && !gate && (EV.length || who) && !running().some(x => !x.q) && !alarm && !trial && !$('dlg').open && !sheet && !reacts && !press && !pend && !still && !leaving && !queued && !$('toast').innerHTML && !(who && !synced)

@@ -1,9 +1,34 @@
-// In Safari on an iPhone the address bar folds away when the page scrolls, and the menu moved up and down with it.
-// There the page scrolls inside <body> instead, so the bar and the menu stand still. The Home Screen app has no bar and is left alone.
-if (navigator.standalone === false && top === self) {
-  const B = document.body; document.documentElement.classList.add('still');
+// On an iPhone the menu moved with the page: in Safari the address bar folds away, and from the Home Screen the whole page slides under the status bar.
+// So on iPhones the page scrolls inside <body> instead, and nothing around it can move.
+if (typeof navigator.standalone === 'boolean' && top === self) {
+  const B = document.body, R = document.documentElement; R.classList.add('still');
   Object.defineProperty(window, 'scrollY', { configurable: true, get: () => B.scrollTop });
+  const outer = window.scrollTo.bind(window);
   window.scrollTo = (...a) => B.scrollTo(...a); window.scrollBy = (...a) => B.scrollBy(...a);
+  // A pull that can't scroll anything further is stopped, or iPhone moves the whole page, menu and all, and leaves it there
+  let from = null; const room = (el, up) => { for (; el && el !== R; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) { if (up ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) return true; if (el.matches('dialog,textarea,#talks *')) return false; } return false; };
+  addEventListener('touchstart', e => { from = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, el: e.target, on: null } : null; }, { passive: true });
+  for (const e of ['touchend', 'touchcancel']) addEventListener(e, () => { from = null; }, { passive: true });
+  addEventListener('touchmove', e => {
+    if (!from || e.touches.length > 1 || !e.cancelable || from.on) return; const t = e.touches[0], dx = t.clientX - from.x, dy = t.clientY - from.y; if (!dx && !dy) return;
+    if (from.el.closest?.('input[type=range]') || getSelection()?.type === 'Range') return; if (Math.abs(dx) > Math.abs(dy) && wide(from.el)) return;
+    if (!from.el.closest?.('nav') && room(from.el, dy < 0)) from.on = true; else e.preventDefault();
+  }, { passive: false });
+  const wide = el => { for (; el && el !== B; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; return false; };
+  // Some iPhones lay a Home Screen app out in the full height of the screen but start it below the status bar, so the bottom hangs over the edge.
+  // --cut is how much; everything at the bottom is lifted by it (index.html). Not measured while the keyboard is up.
+  if (navigator.standalone) {
+    R.classList.add('home'); const probe = document.createElement('i'); probe.style.cssText = 'position:fixed;visibility:hidden;height:env(safe-area-inset-top,0px)'; R.append(probe);
+    let lift = 0, wait; const put = v => R.style.setProperty('--cut', (lift = v) + 'px'), typing = () => document.activeElement?.matches('input:not([type=checkbox],[type=radio],[type=range]),textarea,select');
+    const cut = () => {
+      if (typing() || from) return; const h = R.clientHeight, d = h - innerHeight, up = innerWidth < h && h >= screen.height; if (d > 0 && d < 90) return put(d);
+      if (d || !up) return put(0); const top = lift || probe.offsetHeight; if (!top) return;
+      put(top); outer(0, -top); // still loading, or the keyboard left the page pushed up: back under the status bar
+    };
+    const soon = () => { clearTimeout(wait); wait = setTimeout(cut, 150); };
+    cut(); for (const e of ['resize', 'pageshow', 'focusout', 'orientationchange', 'touchend', 'touchcancel']) addEventListener(e, soon, { passive: true });
+    document.addEventListener('visibilitychange', soon); visualViewport.addEventListener('resize', soon); visualViewport.addEventListener('scroll', soon); setTimeout(cut, 800);
+  }
 }
 // Playing with the jar. Nothing here touches the plan or the saved data.
 // Tap: it wobbles. Three taps: the starter collapses, then grows back. Hold and shake for two seconds: it boils over.
