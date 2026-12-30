@@ -334,6 +334,7 @@ function starterPage() {
    <div class="gbox">${group('Starter and kitchen', `<div class="set"><div><b>Starter</b><br><span class="soft small">Stiff has half as much water</span></div>${seg('type', [['regular', 'Regular'], ['stiff', 'Stiff']], S.type || 'regular')}</div>
    <div class="set"><div><b>Kitchen</b><br><span class="soft small">${S.temp && p.K === S.temp && n - S.tempAt < 2 * DAY ? `Your reading, used for two days. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Use the season’s estimate, ${deg(est)}</button>` : S.temp ? `Follows the season from your reading, ${deg(S.temp)} on ${new Date(S.tempAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}. <button class="txt" style="min-height:0;padding:0" data-a="untemp">Forget it</button>` : 'Estimated for the season'}</span></div>${stepper('temp', deg(p.K))}</div>
    ${Math.abs(E.paceOf(S) - 1) >= .05 ? `<div class="set"><div><b>Rises ${S.pace > 1 ? 'slower' : 'faster'} than most</b><br><span class="soft small">Learned from what you saw in the jar. The times follow it</span></div><button data-a="unpace">Reset</button></div>` : ''}
+   ${S.adj ? (c => { const a = E.amounts(c), d = spot() === 'warm' ? 24 : c.kitchenT, x = E.shift(d, a.pct, S.adj, a.k); return `<div class="set"><div><b>Dough rises ${Recipe.span(x)} ${S.adj > 0 ? 'longer' : 'shorter'}</b><br><span class="soft small">Because of your last bread</span></div><button data-a="unadj">Reset</button></div>`; })(conf()) : ''}
    <div class="set"><div><b>Fridge</b><br><span class="soft small">Cold fermentation temperature</span></div>${stepper('fridge', deg(S.fridge))}</div>`)}</div>
    <div class="gbox">${group('Baking', `<div class="set"><div><b>I bake</b>${p.paused ? '<br><span class="soft small">Paused while the starter is in the fridge. It goes on when it’s back on the counter.</span>' : ''}</div>${dayPick('day', E.bakeDays(S))}</div>
    <div class="set"><div><b>Next bread day</b></div><div class="row"><input id="bake" type="date" style="width:170px" value="${E.ymd(p.day)}" min="${E.ymd(n)}" aria-label="Next bread day"></div></div>
@@ -431,31 +432,32 @@ function openNote() {
   $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>For your next bread</h2><div class="letter">${esc(n.text).split(/\n+/).map(p => `<p>${p}</p>`).join('')}</div>${BREADS[0].say ? `<p class="soft small">You wrote: ${esc(BREADS[0].say)}</p>` : ''}<div class="btns"><button type="button" class="go" data-a="close">Got it</button></div></form>`;
   if (!$('dlg').open) $('dlg').showModal(); $('dlgt').focus({ preventScroll: true }); if (S.read !== n.id) saveS({ read: n.id });
 }
-const wwText = (g, p) => !p ? 'Up to 30% is best for this recipe' : p > 30 ? `${g} g per bread. Expect a denser bread` : `${g} g per bread. Up to 30% is best`;
 // Which recipe the next bread is made from
 const inRec = a => `${a.flour}\u00a0g flour, ${a.water}\u00a0g water, ${a.starter}\u00a0g starter${a.more?.length ? `, ${moreText(a.more)}` : ''}`;
 function chooser(rx) {
-  const row = (id, t, a) => `<button data-a="mkpick:${esc(id)}" aria-pressed="${id === (rx?.id || 'std')}"><b>${esc(t)}</b><br><span class="soft small">${inRec(a)}</span></button>`, L = DBIN.filter(r => now() - r.del < KEEP);
-  return `<section><div class="in"><h2>Choose a recipe</h2><div class="pick">${row('std', 'Standard recipe', E.amounts({ ...conf(null), loaves: 1 }))}${DOUGHS.map(r => row(r.id, r.title, r)).join('')}</div><div class="row acts"><button data-a="mknew">Make your own</button>${rx ? '<button data-a="mkedit">Edit this one</button>' : ''}</div>${L.length ? `<details class="bin" data-k="mkbin" ${opened.has('mkbin') ? 'open' : ''}><summary>Deleted recipes (${L.length})</summary><p class="soft small">You can put a recipe back for 30 days.</p>${L.map(r => `<div class="set"><div>${esc(r.title)}</div><button data-a="mkback:${esc(r.id)}">Put back</button></div>`).join('')}</details>` : ''}</div></section>`;
+  const row = (id, t, a) => `<button data-a="mkpick:${esc(id)}" aria-pressed="${id === (rx?.id || 'std')}"><span class="nm"><b>${esc(t)}</b>${id === (rx?.id || 'std') ? '<span class="on">Chosen</span>' : ''}</span><span class="soft small">${inRec(a)}</span></button>`, L = DBIN.filter(r => now() - r.del < KEEP);
+  return `<section><div class="in"><h2>Your recipes</h2><div class="pick">${row('std', 'Standard recipe', E.amounts({ ...conf(null), loaves: 1 }))}${DOUGHS.map(r => row(r.id, r.title, r)).join('')}</div><div class="row acts"><button data-a="mknew">Make your own</button></div>${L.length ? `<details class="bin" data-k="mkbin" ${opened.has('mkbin') ? 'open' : ''}><summary>Deleted recipes (${L.length})</summary><p class="soft small">You can put a recipe back for 30 days.</p>${L.map(r => `<div class="set"><div>${esc(r.title)}</div><button data-a="mkback:${esc(r.id)}">Put back</button></div>`).join('')}</details>` : ''}</div></section>`;
 }
 // A new one starts from the standard recipe. After that anything can go in: `more` = [{ n, g, k }], grams per bread, k only when the name isn't known (engine.js, KNOWN)
-const MINE = { white: ['Flour', 0, 800], whole: ['Whole wheat', 0, 800], water: ['Water', 0, 700], starter: ['Starter', 20, 200], salt: ['Salt', 0, 40] };
+const MINE = { white: ['White flour', 0, 800], whole: ['Whole wheat', 0, 800], water: ['Water', 0, 700], starter: ['Starter', 20, 200], salt: ['Salt', 0, 40] };
 const KIND_OF = [['bits', 'Fruit, nuts or seeds'], ['spice', 'Spice or powder'], ['flour', 'Flour'], ['liquid', 'Something wet'], ['sweet', 'Something sweet'], ['fat', 'Butter or oil']], IDEAS = ['Rye flour', 'Spelt flour', 'Raisins', 'Walnuts', 'Beer', 'Milk', 'Honey', 'Butter', 'Olive oil', 'Pumpkin seeds', 'Oats', 'Cinnamon', 'Cardamom', 'Cloves', 'Orange peel', 'Olives', 'Cheese'];
 const addRow = (x = {}, i = 0) => `<div class="mix" data-row><div class="mixl"><input name="n${i}" type="text" maxlength="40" list="ideas" placeholder="For example raisins" aria-label="Ingredient" value="${esc(x.n)}"><input name="g${i}" type="number" inputmode="decimal" min="0" max="800" step="any" placeholder="g" aria-label="Grams for one bread" value="${x.g ?? ''}"><button type="button" data-a="mkless" aria-label="Remove">×</button></div><select name="k${i}" aria-label="What kind of ingredient is it?" hidden>${KIND_OF.map(([k, t]) => `<option value="${k}"${(x.k || 'bits') === k ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`;
 function openMine(r) {
-  const n = r || { ...E.amounts({ ...conf(null), loaves: 1 }), more: [] }, v = { white: n.flour - (n.whole || 0) - sumMore(n.more), whole: n.whole || 0, water: n.water, starter: n.starter, salt: n.salt }; draft = { kind: 'mine', id: r?.id, n: (n.more || []).length };
-  show(`<form method="dialog" novalidate><h2 id="dlgt" tabindex="-1" autofocus>${r ? 'Edit your recipe' : 'Make your own recipe'}</h2><label>What is it called?<input name="title" type="text" maxlength="60" value="${esc(r?.title)}"></label><p class="soft small">Grams for one bread.${r ? '' : ' It starts as the standard recipe. Change what you like.'}</p>
+  const n = r || { ...E.amounts({ ...conf(null), loaves: 1 }), more: [] }, v = { white: n.flour - (n.whole || 0) - sumMore(n.more), whole: n.whole || 0, water: n.water, starter: n.starter, salt: n.salt }; draft = { kind: 'mine', id: r?.id, n: (n.more || []).length }; const adj = (k, t, sub) => `<div class="set"><div><b>${t}</b><br><span class="soft small">${sub}</span></div><div class="step"><button type="button" data-a="mkdn:${k}" aria-label="Lower">−</button><b id="mk-${k}"></b><button type="button" data-a="mkup:${k}" aria-label="Higher">+</button></div></div>`;
+  show(`<form method="dialog" novalidate><h2 id="dlgt" tabindex="-1" autofocus>${r ? 'Edit your recipe' : 'Make your own recipe'}</h2><label>What is it called?<input name="title" type="text" maxlength="60" value="${esc(r?.title)}"></label>
+  <h3>Flour for one bread</h3><div class="rows">${adj('flour', 'Total flour', 'The rest follows in the same ratio')}${adj('whole', 'Whole wheat', 'Up to 30% is best')}</div>
+  <h3>Ingredients in grams</h3>${r ? '' : '<p class="soft small">These are from the standard recipe. Change what you like.</p>'}
   <div class="four">${Object.entries(MINE).map(([k, [t, lo, hi]]) => `<label>${t}<input name="${k}" type="number" inputmode="numeric" min="${lo}" max="${hi}" step="1" value="${v[k]}"></label>`).join('')}</div>
-  <div class="mixes" id="mixes">${(n.more || []).map(addRow).join('')}</div><button type="button" data-a="mkmore">Add an ingredient</button><datalist id="ideas">${IDEAS.map(x => `<option value="${x}">`).join('')}</datalist>
+  <h3>Anything else in it?</h3><div class="mixes" id="mixes">${(n.more || []).map(addRow).join('')}</div><button type="button" data-a="mkmore">Add an ingredient</button><datalist id="ideas">${IDEAS.map(x => `<option value="${x}">`).join('')}</datalist>
   <div id="wwhint" class="soft small"></div><p id="err" class="small" style="color:var(--red)" role="alert"></p>
-  <div class="btns"><button class="go" type="submit" value="ok">Save</button>${r ? '<button type="button" class="bad" data-a="mkdel">Delete</button>' : ''}<button type="button" data-a="close">Cancel</button></div></form>`); mineHint();
+  <div class="btns"><button class="go" type="submit" value="ok">Save recipe</button>${r ? '<button type="button" class="bad" data-a="mkdel">Delete</button>' : ''}<button type="button" data-a="close">Cancel</button></div></form>`); mineHint();
 }
 const mineRows = () => [...$('dlg').querySelectorAll('[data-row]')].map(el => { const [n, g] = el.querySelectorAll('input'), k = el.querySelector('select'); return { el, n: n.value.trim(), g: Math.round(parseFloat(g.value.replace(',', '.')) * 10) / 10, k: k.value, sel: k, on: n }; });
 // The recipe as it stands in the form: `flour` is all the flour, also what was added below
 function mineOf(f, rows) { const more = rows.filter(x => x.n && x.g > 0).map(({ n, g, k }) => { const y = E.known(n); return y ? { n, g, k: y.k } : { n, g, k }; }), num = k => Math.round(+f[k]) || 0; return { flour: num('white') + num('whole') + sumMore(more), whole: num('whole'), water: num('water'), starter: num('starter'), salt: num('salt'), more }; }
 function mineHint() {
   const f = Object.fromEntries(new FormData($('dlg').querySelector('form'))), rows = mineRows(); for (const x of rows) x.sel.hidden = !x.n || !!E.known(x.n) || document.activeElement === x.on;
-  const m = mineOf(f, rows), X = E.extras(m), p = m.flour ? Math.round(X.whole / m.flour * 100) : 0, L = [];
+  const m = mineOf(f, rows), X = E.extras(m), p = m.flour ? Math.round(X.whole / m.flour * 100) : 0, L = []; $('mk-flour').textContent = m.flour + ' g'; $('mk-whole').textContent = (m.flour ? Math.round(m.whole / m.flour * 100) : 0) + '%';
   if (!(m.flour >= 200 && m.flour <= 800)) return void ($('wwhint').innerHTML = '');
   const w = E.waterFor(conf(null), m), T = spot() === 'warm' ? 24 : E.kitchen(S, now()), pct = m.starter / m.flour * 100, h = E.bulkHours(T, pct, X.k), h0 = E.bulkHours(T, pct);
   L.push(`${m.flour} g flour in total${p ? `, ${p}% whole grain` : ''}.${p > 30 ? ' Expect a denser bread.' : ''}`);
@@ -464,7 +466,7 @@ function mineHint() {
   if (X.p.rye >= 35) L.push('With this much rye the dough stays sticky. A loaf tin is easiest.');
   $('wwhint').innerHTML = L.map(x => `<p>${x}</p>`).join('') + (Math.abs(w - m.water) >= 20 && w <= 700 ? `<p>About ${w} g water suits this. <button type="button" class="txt" style="min-height:0;padding:0" data-a="mkwater:${w}">Use ${w} g</button></p>` : '');
 }
-document.addEventListener('input', () => { if (draft?.kind === 'mine') mineHint(); }); document.addEventListener('focusout', () => setTimeout(() => { if (draft?.kind === 'mine' && $('mixes')) mineHint(); }, 0));
+document.addEventListener('input', () => { if (draft?.kind === 'mine') { draft.b = null; mineHint(); } }); document.addEventListener('focusout', () => setTimeout(() => { if (draft?.kind === 'mine' && $('mixes')) mineHint(); }, 0));
 function sendMine(f) {
   const no = t => { $('err').textContent = t; }, title = f.title.trim(), rows = mineRows(); if (!title) return no('Give it a name.');
   for (const [k, [t, lo, hi]] of Object.entries(MINE)) { const v = Math.round(+f[k]); if (f[k] === '' && k !== 'whole' && k !== 'white' && k !== 'water' || !(v >= lo && v <= hi)) return no(`${t} can be ${lo} to ${hi} g.`); }
@@ -474,29 +476,31 @@ function sendMine(f) {
   if (!m.more.length) delete m.more; const old = draft.id && DOUGHS.find(r => r.id === draft.id), r = { id: old?.id || rid(), t: old?.t || now(), dough: 1, title, ...m }, was = S.rec || null;
   closeDlg(); putDough(r); if (was !== r.id) saveS({ rec: r.id }); toast(old ? 'Changed' : 'Your recipe is saved', () => { if (old) return putDough(old); saveS({ rec: was }); putDough({ ...r, del: now() }); });
 }
-// More or less flour with everything else in the same ratio. `rat` is where the ratio came from, so going up and down again ends at the same numbers
-function scale(F) {
-  const r = RX(), n = nextA(), r5 = x => Math.round(x / 5) * 5, cur = { f: n.flour, w: n.water, s: r ? r.starter : S.starter || null, ...(r ? { h: r.whole || 0, x: r.salt, m: (r.more || []).map(x => x.g) } : {}) };
-  const to = (b, F) => ({ f: F, w: Math.max(100, Math.min(700, r5(b.w * F / b.f))), s: b.s && Math.max(20, Math.min(200, r5(b.s * F / b.f))), ...(r ? { h: Math.min(F, r5(b.h * F / b.f)), x: Math.round(b.x * F / b.f), m: (b.m || []).map(g => { const n = g * F / b.f; return n >= 10 ? Math.round(n) : Math.round(n * 10) / 10; }) } : {}) });
-  const eq = (a, b) => ['f', 'w', 's', 'h', 'x'].every(k => a[k] === b[k]) && String(a.m || '') === String(b.m || ''), at = (r || S).rat, b = at && eq(to(at, n.flour), cur) ? at : cur, t = F === b.f ? b : to(b, F);
-  if (r) return putDough({ ...r, flour: F, whole: t.h, water: t.w, starter: t.s, salt: t.x, ...(r.more ? { more: r.more.map((x, i) => ({ ...x, g: t.m[i] })) } : {}), rat: b });
-  saveS({ fl: F - 400, starter: t.s, wet: t.w - E.amounts({ ...conf(null), loaves: 1, fl: F - 400, starter: t.s, wet: 0 }).water, rat: b });
+// More or less flour with everything else in the same ratio. `draft.b` is where the ratio came from, so going up and down again ends at the same numbers
+function mineStep(k, up) {
+  const el = n => $('dlg').querySelector(`[name=${n}]`), rows = mineRows(), f = Object.fromEntries(new FormData($('dlg').querySelector('form'))), m = mineOf(f, rows), r5 = x => Math.round(x / 5) * 5, lim = (n, v) => Math.max(MINE[n][1], Math.min(MINE[n][2], v)); if (!m.flour) return;
+  if (k === 'flour') {
+    const b = draft.b ||= { ...m, g: rows.map(x => x.g) }, n = m.flour / 25, F0 = 25 * (up ? Math.floor(n) + 1 : Math.ceil(n) - 1), F = Math.max(200, Math.min(800, up ? b.flour > m.flour && b.flour < F0 ? b.flour : F0 : b.flour < m.flour && b.flour > F0 ? b.flour : F0)), q = F / b.flour, same = F === b.flour, g5 = x => same ? x : r5(x * q);
+    rows.forEach((x, i) => { if (b.g[i] > 0) x.el.querySelectorAll('input')[1].value = same ? b.g[i] : (g => g >= 10 ? Math.round(g) : Math.round(g * 10) / 10)(b.g[i] * q); });
+    const more = sumMore(mineOf(f, mineRows()).more), whole = Math.min(Math.max(0, F - more), g5(b.whole)); el('whole').value = whole; el('white').value = Math.max(0, F - more - whole); el('water').value = lim('water', g5(b.water)); el('starter').value = lim('starter', g5(b.starter)); el('salt').value = lim('salt', same ? b.salt : Math.round(b.salt * q));
+  } else {
+    const more = sumMore(m.more), p = m.whole / m.flour * 20, P = Math.max(0, Math.min(100, 5 * (up ? Math.floor(p + .001) + 1 : Math.ceil(p - .001) - 1))), whole = Math.min(m.flour - more, Math.round(m.flour * P / 100)), W = w => E.amounts({ ...conf(null), loaves: 1, fl: m.flour - 400, wet: 0, ww: w / m.flour * 100 }).water;
+    el('whole').value = whole; el('white').value = m.flour - more - whole; el('water').value = lim('water', m.water + W(whole) - W(m.whole)); draft.b = null;
+  }
+  mineHint();
 }
+// The standard recipe can carry changes from earlier bakes (settings.fl, wet, ww)
+const changed = () => { const w = x => E.amounts({ ...conf(null), loaves: 1, ...x }), a = w({}), b = w({ fl: 0, wet: 0, ww: 0 }); return a.flour !== b.flour || a.water !== b.water || !!a.whole; };
 function recipe() {
   const on = SLOTS.filter(live), kr = keptRows(), saved = kr ? `<section class="part tint"><div class="in"><div class="rows">${kr}</div></div></section>` : '', sw = on.length < (BK ? 2 : 1) ? '' : `<div class="in sw"><div class="seg" role="group" aria-label="Which bread">${on.map(k => `<button data-a="slot:${k}" aria-pressed="${k === slot}">${esc(tabName(k, on))}</button>`).join('')}${BK ? '' : '<button aria-pressed="true">New recipe</button>'}</div></div>`;
   if (!BK) {
-    const rx = RX(), c = conf(), a = E.amounts(c), d = spot() === 'warm' ? 24 : c.kitchenT, h = E.bulkHours(d, a.pct, a.k) + E.shift(d, a.pct, S.adj, a.k);
-    return sw + `<div class="hero with"><div class="in"><div class="top"><span>${rx ? esc(rx.title) : 'Standard recipe'}</span>${noteBtn()}</div><div class="say"><h1>${S.loaves === 2 ? 'Two breads' : 'One bread'} for a ${deg(c.kitchenT)} kitchen</h1></div>${bakeArt.html()}<div class="wide">${table(a)}<p>About ${h} hours to rise, then ${S.mode === 'same' ? '1 to 3 hours more' : c.eve ? `at least ${restH(0)} hours in the fridge` : 'a night in the fridge'}</p><div class="row"><button class="go" data-a="begin">Start baking</button></div></div></div></div>
-    ${saved}${chooser(rx)}<section><div class="in"><h2>This time</h2><div class="rows">
+    const rx = RX(), c = conf(), a = E.amounts(c), d = spot() === 'warm' ? 24 : c.kitchenT, h = E.bulkHours(d, a.pct, a.k) + E.shift(d, a.pct, S.adj, a.k), two = S.loaves === 2, sub = t => `<br><span class="small">${t}</span>`;
+    return sw + `<div class="hero with"><div class="in"><div class="top"><span>Your next bread</span>${noteBtn()}</div><div class="say"><h1 class="name${rx?.title.length > 24 ? ' long' : ''}">${rx ? esc(rx.title) : 'Standard recipe'}</h1><p>Amounts for ${two ? 'two breads' : 'one bread'}</p>${rx ? '<button class="txt" data-a="mkedit">Edit recipe</button>' : ''}</div>${bakeArt.html()}<div class="wide">${table(a)}${!rx && changed() ? '<p class="small">With your own changes. <button class="txt" data-a="orig">Use the original</button></p>' : ''}<div class="extra how">
     ${manyRow()}
-    <div class="set"><div><b>Total flour per bread</b><br><span class="soft small">The rest follows in the same ratio</span></div>${stepper('nf', `${a.flour / S.loaves} g`)}</div>
-    ${rx ? '' : `<div class="set"><div><b>Whole wheat flour</b><br><span class="soft small">${wwText(a.whole / S.loaves, S.ww)}</span></div>${stepper('ww', `${S.ww || 0}%`)}</div>
-    <div class="set"><div><b>Water per bread</b>${S.wet && !S.fl ? `<br><span class="soft small">${Math.abs(S.wet)} g ${S.wet < 0 ? 'less' : 'more'} than standard</span>` : ''}</div>${stepper('nw', `${a.water / S.loaves} g`)}</div>
-    <div class="set"><div><b>Starter per bread</b>${suggest(S.starter)}</div>${stepper('starter', `${perLoaf()} g`)}</div>`}
-    <div class="set"><div><b>Kitchen</b></div>${stepper('temp', deg(c.kitchenT))}</div>
-    ${c.eve ? say('overnight', 'Rises overnight on the counter') : `<div class="set"><div>${q('spot', 'Rises in', `A warm place is about 25 °C.${c.kitchenT < 22 ? ` On the counter it takes about ${E.bulkHours(c.kitchenT, a.pct, a.k)} hours.` : ''}`)}</div>${seg('spot', [['warm', 'Warm place'], ['counter', 'Counter']], S.spot)}</div>`}
-    <div class="set"><div><b>Bake it</b></div>${seg('mode', c.eve ? [['night', 'From the fridge'], ['same', 'Without fridge']] : [['night', 'Next day'], ['same', 'Same day']], S.mode || 'night')}</div>
-    ${S.adj ? `<div class="set"><div><b>Rises ${Recipe.span(E.shift(d, a.pct, S.adj, a.k))} ${S.adj > 0 ? 'longer' : 'shorter'}</b><br><span class="soft small">Because of your last bread</span></div><button data-a="unadj">Reset</button></div>` : ''}</div></div></section>
+    ${c.eve ? `<div class="set"><div><b>Rises on the counter overnight</b>${sub(`About ${h} hours at ${deg(d)}`)}</div></div>` : `<div class="set"><div><b>Rises in</b>${sub(`About ${h} hours at ${deg(d)}`)}</div>${seg('spot', [['warm', 'Warm place'], ['counter', 'Counter']], S.spot)}</div>`}
+    <div class="set"><div><b>Bake it</b>${sub(S.mode === 'same' ? '1 to 3 hours after it has risen' : c.eve ? `After at least ${restH(0)} hours in the fridge` : 'After a night in the fridge')}</div>${seg('mode', c.eve ? [['night', 'From the fridge'], ['same', 'Without fridge']] : [['night', 'Next day'], ['same', 'Same day']], S.mode || 'night')}</div></div>
+    <div class="row"><button class="go" data-a="begin">Start baking</button></div></div></div></div>
+    ${saved}${chooser(rx)}
     <section><div class="in">${fold('steps', 'All steps', '', `<ol class="do">${Recipe.steps({ ...S, spot: spot(), eve: c.eve, dough: d, mode: S.mode || 'night' }, a, E).slice(0, -1).map(s => `<li>${s.title}${s.time || s.timer ? ` <span class="soft small">${s.time || (s.timer >= 60 ? s.timer / 60 + ' h' : s.timer + ' min')}</span>` : ''}</li>`).join('')}</ol>`)}<p class="soft small">Based on <a href="https://youtu.be/msqU-ylXWUs">The Bread Code’s recipe</a>.</p></div></section>`;
   }
   const L = Recipe.steps(BK, BK.a, E), i = Math.min(BK.i, L.length - 1), s = L[i], done = BK.done || {}, tick = (BK.timers || {})[s.id];
@@ -874,7 +878,7 @@ document.addEventListener('pointercancel', e => { if (slide?.id !== e.pointerId)
 let typing = 0;
 document.addEventListener('input', e => { if (e.target.id?.startsWith('say-')) { const k = e.target.id.slice(4), v = e.target.value; clearTimeout(typing); typing = setTimeout(() => { if (k === slot && BK) saveB({ say: v }); }, 700); } });
 document.addEventListener('input', e => { if (su && e.target.id?.startsWith('su-')) su[e.target.id.slice(3)] = e.target.value; });
-const LIM = { uw: [100, 1200, 5], uf: [200, 1600, 5], nw: [100, 700, 5], cold: [-15, 15, 15], temp: [14, 30, .5], fridge: [1, 12, 1], starter: [20, 200, 5], bs: [20, 200, 5], ww: [0, 50, 5], morning: [5, 12, 1], mixEve: [17, 22, 1], feed: [5, 23, 1] };
+const LIM = { uw: [100, 1200, 5], uf: [200, 1600, 5], cold: [-15, 15, 15], temp: [14, 30, .5], fridge: [1, 12, 1], starter: [20, 200, 5], bs: [20, 200, 5], morning: [5, 12, 1], mixEve: [17, 22, 1], feed: [5, 23, 1] };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const [a, k, v] = b.dataset.a.split(':');
   tap = b; setTimeout(() => tap = null);
@@ -919,8 +923,7 @@ document.addEventListener('click', e => {
   if (a === 'noskip') saveS({ bakeDate: k });
   if (a === 'skip' && E.plan(EV, eff(), now()).daily) saveS({ bakeDate: E.ymd(E.at(E.plan(EV, eff(), now()).day, 12, 1)) });
   else if (a === 'skip') { const p = E.plan(EV, eff(), now()); saveS({ bakeDate: E.ymd(E.nextDay(E.at(p.day, 0, 1), E.bakeDays(S))) }); }
-  if ((a === 'inc' || a === 'dec') && k === 'nf') { const f = nextA().flour / 25; const F = 25 * (a === 'inc' ? Math.floor(f) + 1 : Math.ceil(f) - 1), own = RX()?.rat?.f, hit = own && (a === 'inc' ? own > f * 25 && own < F : own < f * 25 && own > F); scale(Math.max(200, Math.min(800, hit ? own : F))); } // stops at the recipe's own amount on the way past
-  else if (a === 'inc' || a === 'dec') { const [lo, hi, s1] = LIM[k], st = k === 'uw' || k === 'uf' ? s1 * breads() : s1, cur = k === 'cold' ? 0 : k === 'temp' ? E.kitchen(S, now()) : k === 'feed' ? S.feed ?? 8 : k === 'starter' ? perLoaf() : k === 'bs' ? BK.a.starter / BK.loaves : k === 'uw' ? BK.a.water : k === 'uf' ? BK.a.flour : k === 'nw' ? nextA().water : S[k] ?? 0, n = Math.max(lo, Math.min(hi, cur + (a === 'inc' ? st : -st))); k === 'cold' ? BK.cold && saveB({ cold: { t: Math.min(now(), Math.max(D0(), BK.cold.t + n * 60e3)) } }) : k === 'bs' ? resize(BK.loaves, n) : k === 'uw' ? used('water', n) : k === 'uf' ? used('flour', n) : k === 'nw' ? setNext('water', n) : saveS(k === 'temp' ? { temp: n, tempAt: now() } : { [k]: n, ...(k === MIXKEY() ? { once: null } : {}) }); }
+  if (a === 'inc' || a === 'dec') { const [lo, hi, s1] = LIM[k], st = k === 'uw' || k === 'uf' ? s1 * breads() : s1, cur = k === 'cold' ? 0 : k === 'temp' ? E.kitchen(S, now()) : k === 'feed' ? S.feed ?? 8 : k === 'starter' ? perLoaf() : k === 'bs' ? BK.a.starter / BK.loaves : k === 'uw' ? BK.a.water : k === 'uf' ? BK.a.flour : S[k] ?? 0, n = Math.max(lo, Math.min(hi, cur + (a === 'inc' ? st : -st))); k === 'cold' ? BK.cold && saveB({ cold: { t: Math.min(now(), Math.max(D0(), BK.cold.t + n * 60e3)) } }) : k === 'bs' ? resize(BK.loaves, n) : k === 'uw' ? used('water', n) : k === 'uf' ? used('flour', n) : saveS(k === 'temp' ? { temp: n, tempAt: now() } : { [k]: n, ...(k === MIXKEY() ? { once: null } : {}) }); }
   if (a === 'all') { showAll = true; render(); }
   if (a === 'bake') { pick(k); go('recipe'); }
   if (a === 'bakeit') { const was = BKS[k]; pick(k); saveB({ hold: false, i: 0 }); go('recipe'); toast('Start with the oven', () => { BKS[k] = was; store.set('state/' + k, was); picked = false; sel(); render(); }); }
@@ -928,8 +931,10 @@ document.addEventListener('click', e => {
   if (a === 'slot') { pick(k); render(); }
   if (a === 'another') { const f = freeSlot(); if (f) { pick(f); go('recipe'); } }
   if (a === 'newdough') { const open = SLOTS.find(x => live(x) && !BKS[x].logged), f = open || freeSlot(); if (f) { pick(f); if (!open) begin(); } go('recipe'); }
-  if (a === 'mkpick') { const was = S.rec || null, id = k === 'std' ? null : k; if (id !== was) saveS({ rec: id }); }
-  if (a === 'mkmore') { $('mixes').insertAdjacentHTML('beforeend', addRow({}, draft.n++)); $('mixes').lastChild.querySelector('input').focus(); return; } if (a === 'mkless') { b.closest('[data-row]').remove(); return mineHint(); } if (a === 'mkwater') { $('dlg').querySelector('[name=water]').value = k; return mineHint(); }
+  if (a === 'mkpick') { const was = S.rec || null, id = k === 'std' ? null : k; if (id !== was) saveS({ rec: id }); scrollTo(0, 0); }
+  if (a === 'mkup' || a === 'mkdn') return mineStep(k, a === 'mkup');
+  if (a === 'orig') { const { fl, wet, ww, starter, rat } = S; saveS({ fl: 0, wet: 0, ww: 0, rat: null, ...(fl && rat ? { starter: rat.s ?? null } : {}) }); toast('Back to the original', () => saveS({ fl, wet, ww, starter, rat })); }
+  if (a === 'mkmore') { $('mixes').insertAdjacentHTML('beforeend', addRow({}, draft.n++)); $('mixes').lastChild.querySelector('input').focus(); return; } if (a === 'mkless') { b.closest('[data-row]').remove(); draft.b = null; return mineHint(); } if (a === 'mkwater') { $('dlg').querySelector('[name=water]').value = k; draft.b = null; return mineHint(); }
   if (a === 'mknew') return openMine(); if (a === 'mkedit') return openMine(RX());
   if (a === 'mkdel') { const r = DOUGHS.find(r => r.id === draft.id); closeDlg(); if (r) { putDough({ ...r, del: now() }); saveS({ rec: null }); toast('Deleted', () => { putDough(r); saveS({ rec: r.id }); }); } }
   if (a === 'mkback') { const r = DBIN.find(r => r.id === k); if (r) { const { del, ...x } = r; putDough(x); toast('Your recipe is back'); } }
@@ -1421,7 +1426,7 @@ function acc(a, k) {
 
 // ---------- a new version comes by itself, on the website. stamp.sh writes BUILD here and in index.html at every commit.
 // The page is only reloaded when nothing can be lost: no timer that this page must ring, nothing half written, open or unsaved
-const BUILD = 'aaaf4e36a2ec', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
+const BUILD = 'cfa4c7ca8a09', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
 for (const t of ['pointerdown', 'keydown', 'input']) document.addEventListener(t, () => touched = now(), true);
 document.addEventListener('click', e => { if (e.target.type === 'file') touched = now() + 3 * 60e3; }, true); // the camera hides the page: coming back with a photo is not a quiet moment
 const calm = back => ready && !gate && (EV.length || who) && !running().some(x => !x.q) && !alarm && !trial && !$('dlg').open && !sheet && !reacts && !press && !pend && !still && !leaving && !queued && !$('toast').innerHTML && !(who && !synced)
