@@ -193,7 +193,7 @@ function restOf() {
   if (st.loc === 'fridge') return { do: ['The jar stays in the fridge', p.paused ? 'No feed now' : `No feed now. Take it out ${day0(x.t)}`], body: '' };
   if (fed) return { do: [`You fed it at ${hm(st.feed.t)}`, x.kind.startsWith('fridge') ? `Put it in the fridge when you see small bubbles, around ${hm(near(x.t))}` : 'Nothing more to do now'], body: '' };
   if (x.seed && x.now) return { do: [`Feed what is left in the jar${left}`, p.steps[1]?.kind.startsWith('fridge') ? `Then in the fridge when you see small bubbles, around ${hm(near(p.steps[1].t))}` : 'Then leave it on the counter'], label: 'The feed', body: `${feed}${tip(p, x)}${BK.logged ? '<div class="row"><button data-a="dlg:feed">I fed it</button></div>' : ''}` };
-  if (x.seed) return { do: [`Leave what is left in the jar${left}`, 'No feed now'], label: `Feed it ${day0(x.t)}`, body: feed };
+  if (x.seed) return { do: [`Leave what is left in the jar${left}`, `No feed now. The next one is ${day0(x.t)}`], body: '' };
   return { do: ['Leave what is left in the jar', 'No feed now'], body: '' };
 }
 function nowCard(p) {
@@ -1426,7 +1426,7 @@ function acc(a, k) {
 
 // ---------- a new version comes by itself, on the website. stamp.sh writes BUILD here and in index.html at every commit.
 // The page is only reloaded when nothing can be lost: no timer that this page must ring, nothing half written, open or unsaved
-const BUILD = 'cfa4c7ca8a09', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
+const BUILD = '344c20afdaac', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
 for (const t of ['pointerdown', 'keydown', 'input']) document.addEventListener(t, () => touched = now(), true);
 document.addEventListener('click', e => { if (e.target.type === 'file') touched = now() + 3 * 60e3; }, true); // the camera hides the page: coming back with a photo is not a quiet moment
 const calm = back => ready && !gate && (EV.length || who) && !running().some(x => !x.q) && !alarm && !trial && !$('dlg').open && !sheet && !reacts && !press && !pend && !still && !leaving && !queued && !$('toast').innerHTML && !(who && !synced)

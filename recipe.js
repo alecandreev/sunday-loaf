@@ -37,7 +37,7 @@
 
     add('rest1', 'Rest', { timer: grain ? 30 : 15, tl: 'Rest', do: ['Cover the bowl and leave it', ...(grain ? ['Whole grain takes longer to drink the water'] : [])] });
 
-    add('knead', 'Knead in the bowl', { vid: 704, used: true, timer: (two ? 8 : 5) - (sticky || soft ? 2 : 0) + (butter ? 5 : 0), tl: 'Kneading', do: [
+    add('knead', 'Knead in the bowl', { vid: 704, timer: (two ? 8 : 5) - (sticky || soft ? 2 : 0) + (butter ? 5 : 0), tl: 'Kneading', do: [
       'With wet hands, fold the dough over itself',
       'Turn the bowl and repeat',
       ...(butter ? [`After ${two ? 8 : 5} minutes, work in ${the(fat)} a little at a time`] : []),

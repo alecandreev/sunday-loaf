@@ -312,7 +312,8 @@
     };
     if (!mixT) {
       const tooLate = eve && now < M && wish <= M && now > feedAt(s, M0, tm); // it can't be ready tonight
-      m0 = Math.max(now < M && !tooLate ? M0 : at(M0, mixH, 1), wish0); mixAt = mixOf(s, m0);
+      const done = !eve && st.used && st.used.t >= start; // mixed before the usual time: today's dough is made, the next one is tomorrow's
+      m0 = Math.max(now < M && !tooLate && !done ? M0 : at(M0, mixH, 1), wish0); mixAt = mixOf(s, m0);
       // Only a few grams to begin with: one feed now to grow it, and the dough a day later
       const h0 = have();
       if (h0 != null && !enoughFor(fit(feedOf(200, 5), 0, h0).total, needAt(mixAt))) { push('feed', now, fit(feedOf(10, 5), 0, h0)); last = now; m0 = at(m0, mixH, 1); mixAt = mixOf(s, m0); }
