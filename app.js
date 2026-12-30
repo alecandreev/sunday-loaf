@@ -549,8 +549,8 @@ function foldWhen(D, tick, s) {
   if (n >= 3) return say('fold', wait ? 'You can probably skip this rest and the next fold' : 'You can probably skip this fold', `It has had ${n} extra rounds. Only fold it if it has spread out flat.`);
   if (!wait) return D.foldAt > now() + 10 * 60e3 ? say('fold', `Fold it around ${hm(near(D.foldAt))}`) : '';
   if (!D.foldAt) return say('fold', BK.eve ? 'Fold it about 45 minutes after you made it round' : 'Fold it about 2 hours after you made it round');
-  if (tick) return `<div class="timer"><div><div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">${ends(tick, isPhone(BK, s.id))}</span></div><button data-a="stop">Clear</button></div>`;
-  return D.foldAt > now() + 60e3 ? `<div class="timer"><div><div class="num">${hm(near(D.foldAt))}</div>${q('fold', 'Time for the fold', why)}</div>${startBtn("until", Math.round(D.foldAt), minsTo(D.foldAt))}</div>` : say('fold', 'It has rested long enough, go on and fold it');
+  if (tick) return `<div class="timer"><div><b>Rest before the fold</b><div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">${ends(tick, isPhone(BK, s.id))}</span></div><button data-a="stop">Clear</button></div>`;
+  return D.foldAt > now() + 60e3 ? `<div class="timer"><div>${q('fold', 'Rest before the fold', why)}<div class="num">${lasts(minsTo(D.foldAt))}</div><span class="soft small">${ends(D.foldAt)}</span></div>${startBtn("until", Math.round(D.foldAt), minsTo(D.foldAt))}</div>` : say('fold', 'It has rested long enough, go on and fold it');
 }
 // The timer for the sample: it rings an hour before the dough is likely ready, and after that it is half an hour at a time. It follows the dough (reading)
 const LOOK = 30, lookAt = D => D.risen && D.risen - H > now() + 60e3 ? Math.ceil((D.risen - H) / 300e3) * 300e3 : null;
@@ -558,7 +558,7 @@ function lookTimer(D, tick, done) {
   const at = lookAt(D), q = isPhone(BK, 'bulk');
   if (tick) return `<div class="timer"><div><b>Look at the sample</b><div class="num" data-end="${+tick}">${left(tick)}</div><span class="soft small">${ends(tick, q)}${!q && tick - now() > 4 * H ? '<br>Open the app once before then, so it can ring' : ''}</span></div><button data-a="stop">Clear</button></div>${q && at && Math.abs(at - tick) > 15 * 60e3 ? say('look', `Better to look around ${when(at)} instead`, 'Your iPhone still rings at the old time. Clear the timer and start a new one.') : ''}`;
   if (done || !D.risen) return '';
-  return `<div class="timer"><div><b>${at ? 'Look at the sample' : 'Look now, and again in'}</b><div class="num">${at ? hm(at) : `${LOOK} min`}</div></div>${at ? startBtn('until', at, minsTo(at)) : startBtn('time', LOOK, LOOK)}</div>`;
+  return `<div class="timer"><div><b>${at ? 'Look at the sample' : 'Look now, and again in'}</b><div class="num">${lasts(at ? minsTo(at) : LOOK)}</div>${at ? `<span class="soft small">${ends(at)}</span>` : ''}</div>${at ? startBtn('until', at, minsTo(at)) : startBtn('time', LOOK, LOOK)}</div>`;
 }
 const nightTip = D => (h => h >= 23 || h < 6)(new Date(D.risen).getHours()) ? BK.eve ? ' Too early for you? Leave the bowl somewhere cooler overnight.' : ' Too late for you? Use “I have to stop for now” below and put it in the fridge.' : '';
 // How warm the dough is inside, and what that does to the rest
@@ -657,6 +657,8 @@ document.addEventListener('scroll', e => { if (e.target.id !== 'wheel') return; 
 // Inside Claude only web links open, so there the link goes by timer.html on the website, which starts the shortcut
 const SITE = 'https://alecandreev.github.io/sunday-loaf/', IPHONE = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const clockUrl = m => cloud ? `${SITE}timer.html#${m}` : `shortcuts://run-shortcut?name=SundayLoaf&input=text&text=${m}`;
+// How long a timer will run, never a clock time in the big figures: 9:20 looked like 9 minutes and 20 seconds
+const lasts = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 const minsTo = t => Math.max(1, Math.round((t - now()) / 60e3));
 const isPhone = (b, id) => !!b?.timers?.[id] && b.phone?.[id] === b.timers[id];
 const ends = (t, q) => `Ends at ${hm(t)}${q ? '<br>Your iPhone rings' : ''}`;
@@ -665,7 +667,7 @@ const isSet = () => S.gotApp && S.gotCut;
 const startBtn = (a, k, m) => IPHONE && S.clock === true ? `<a class="btn" id="clockgo" href="${clockUrl(m)}" data-a="${a}:${k}">Start timer</a>` : `<button data-a="${a}:${k}">Start timer</button>`;
 const SETUP = { clock: true, gotApp: true, gotCut: true };
 function openTimer(m) {
-  $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>${m} min timer</h2>
+  $('dlg').innerHTML = `<form method="dialog"><h2 id="dlgt" tabindex="-1" autofocus>${lasts(m)} timer</h2>
   <div class="ways"><div class="way">${isSet() ? `<a class="btn go" href="${clockUrl(m)}" data-a="time:${m}">App + iPhone</a>` : `<button type="button" class="go" data-a="setup:${m}">App + iPhone</button>`}<span class="soft small">“Shortcuts” app required.</span></div>
   <div class="way"><button type="button" data-a="time:${m}:app">App only</button><span class="soft small">It won’t ring if you watch a video.</span></div></div>
   <p class="soft small" style="text-align:center">You can change it later in Settings.</p>
@@ -1426,7 +1428,7 @@ function acc(a, k) {
 
 // ---------- a new version comes by itself, on the website. stamp.sh writes BUILD here and in index.html at every commit.
 // The page is only reloaded when nothing can be lost: no timer that this page must ring, nothing half written, open or unsaved
-const BUILD = '344c20afdaac', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
+const BUILD = '18c702b80f79', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
 for (const t of ['pointerdown', 'keydown', 'input']) document.addEventListener(t, () => touched = now(), true);
 document.addEventListener('click', e => { if (e.target.type === 'file') touched = now() + 3 * 60e3; }, true); // the camera hides the page: coming back with a photo is not a quiet moment
 const calm = back => ready && !gate && (EV.length || who) && !running().some(x => !x.q) && !alarm && !trial && !$('dlg').open && !sheet && !reacts && !press && !pend && !still && !leaving && !queued && !$('toast').innerHTML && !(who && !synced)
