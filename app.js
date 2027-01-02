@@ -40,7 +40,7 @@ const opened = new Set(); // which foldable parts are open, kept while the page 
 const now = () => Date.now();
 // A deleted bread keeps its place in the storage, marked with `del`, and can be put back for 30 days
 const KEEP = 30 * DAY, setBreads = L => { L.sort((a, b) => b.t - a.t); BREADS = L.filter(b => !b.del); TRASH = L.filter(b => b.del); };
-const sweep = () => { for (const b of TRASH) if (now() - b.del > KEEP) { store.del('bakes/' + b.id); for (const p of photosOf(b)) pics?.del(p).catch(() => {}); if (who) C.community.clear('feed', b.id).catch(() => {}); } for (const r of [...RECS, ...DBIN]) if (r.del && now() - r.del > KEEP) { store.del('recipes/' + r.id); for (const p of photosOf(r)) pics?.del(p).catch(() => {}); if (who && !r.dough) C.community.clear('cookbook', r.id).catch(() => {}); } };
+const sweep = () => { for (const b of TRASH) if (now() - b.del > KEEP) { store.del('bakes/' + b.id); for (const p of photosOf(b)) pics?.del(p).catch(() => {}); if (who) C.community.clear('feed', b.id).catch(() => {}); } for (const r of [...RECS, ...DBIN]) if (r.del && now() - r.del > KEEP) { store.del('recipes/' + r.id); for (const p of photosOf(r)) pics?.del(p).catch(() => {}); if (who && !r.dough) C.community.clear(r.post ? 'feed' : 'cookbook', r.id).catch(() => {}); } };
 
 // ---------- storage: the artifact's database, or this browser when opened as a plain file
 const chains = {};
@@ -645,7 +645,7 @@ function render() { E.fridge = S.fridge;
   patch($('note'), note ? `<div class="in" style="padding-block:12px"><p class="warn">${esc(note)}</p></div>` : '');
   document.body.toggleAttribute('data-gate', !!gate);
   if (gate) patch($('app'), gatePage()); else if (ready || EV.length) patch($('app'), tab === 'starter' ? starter() : tab === 'community' ? community() : recipe());
-  for (const t of ['starter', 'recipe', 'community']) tab === t ? $('tab-' + t).setAttribute('aria-current', 'page') : $('tab-' + t).removeAttribute('aria-current');
+  for (const t of ['starter', 'recipe', 'community']) document.documentElement.dataset.page = tab, tab === t ? $('tab-' + t).setAttribute('aria-current', 'page') : $('tab-' + t).removeAttribute('aria-current');
   { const s = !gate && tab === 'recipe' && BK && !BK.cold ? (L => L[Math.min(BK.i, L.length - 1)])(Recipe.steps(BK, BK.a, E)) : null; document.documentElement.dataset.half = s?.sleep ? 'night' : s?.bake ? 'bake' : ''; } // baking day has its own colours
   { const c = getComputedStyle($('app').querySelector('.night, .hero') || document.body).backgroundColor, m = document.querySelector('meta[name=theme-color]'); if (m && m.content !== c) m.content = c; } // behind the clock: the same colour as the top of the page
   keep(); drawTalk(); window.jarPlay?.arm(); window.bakeArt?.arm();
@@ -779,7 +779,7 @@ function picBox(b, at) {
   return PH.map(k => { const id = b[k], me = `${at}:${k}`; if (picBusy === me) return busy; if (!id) return k === free ? `<button type="button" class="addpic" data-a="pic:${me}"${off}>${CAM}${photosOf(b).length ? 'Add another photo' : 'Add a photo'}</button>` : '';
     return `<div class="set photo">${at === 'dlg' ? `<span class="thumb">${picImg(id)}</span>` : `<button type="button" class="thumb" data-a="see:${esc(id)}" aria-label="See the photo">${picImg(id)}</button>`}<div class="row"><button type="button" data-a="pic:${me}"${off}>Change</button><button type="button" data-a="nopic:${me}"${off}>Remove</button></div></div>`; }).join('');
 }
-function picShow() { render(); if (draft && $('ph')) { $('ph').innerHTML = picBox(draft, 'dlg'); if (draft.kind === 'share' && photosOf(draft).length) $('err').textContent = ''; $('dlg').querySelector('[type=submit]').disabled = !!picBusy?.startsWith('dlg'); } }
+function picShow() { render(); if (draft && $('ph')) { $('ph').innerHTML = picBox(draft, 'dlg'); if (['share', 'post'].includes(draft.kind) && photosOf(draft).length) $('err').textContent = ''; $('dlg').querySelector('[type=submit]').disabled = !!picBusy?.startsWith('dlg'); } }
 // A photo nothing points at any more is deleted a little later, so Undo still has it
 const picDrop = id => id && setTimeout(() => { if (photosOf(draft).includes(id)) return picDrop(id); if (![...SLOTS.map(k => BKS[k]), ...BREADS, ...TRASH, ...RECS].some(x => photosOf(x).includes(id))) { const u = PURL[id]; delete PURL[id]; if (u) URL.revokeObjectURL(u); pics.del(id).catch(() => {}); } }, 20e3);
 const setPic = (k, f, id) => { BKS[k] = { ...BKS[k], [f]: id }; if (k === slot) BK = BKS[k]; store.set('state/' + k, BKS[k]); };
@@ -862,7 +862,7 @@ $('dlg').addEventListener('submit', e => {
     return toast(q ? 'Recipe ended. Stop the timer in the Clock app too' : back ? `Recipe ended. ${+u.g} g is back in the jar` : 'Recipe ended', () => { const f = BKS[k] ? freeSlot() : k; if (!f) return toast('Bake or end another bread first'); if (u) putU(u); BKS[f] = was; store.set('state/' + f, was); slot = f; sel(); render(); });
   }
   if (draft.kind === 'account') return accountSend(Object.fromEntries(new FormData(e.target)));
-  if (['bread', 'share', 'recipe', 'mine'].includes(draft.kind)) return ({ bread: saveBread, share: sendShare, recipe: sendRec, mine: sendMine })[draft.kind](Object.fromEntries(new FormData(e.target)));
+  if (['bread', 'share', 'recipe', 'mine', 'post'].includes(draft.kind)) return ({ bread: saveBread, share: sendShare, recipe: sendRec, mine: sendMine, post: sendPost })[draft.kind](Object.fromEntries(new FormData(e.target)));
   const f = Object.fromEntries(new FormData(e.target)), old = draft.id && EV.find(x => x.id === draft.id), k = old ? old.kind : draft.kind, o = { kind: k };
   const t = f.t ? +new Date(f.t) : old ? old.t : now();
   if (!(t <= now() + 90e3)) return $('err').textContent = 'That time is in the future.';
@@ -1217,7 +1217,7 @@ document.addEventListener('pointermove', e => { if (grab?.id !== e.pointerId) re
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e => { if (grab?.id !== e.pointerId) return; const g = grab; grab = null; g.card.style.transition = ''; if (g.d > 90) closeTalk(); else g.card.style.transform = ''; });
 document.addEventListener('input', e => { if (e.target.id?.startsWith('c-')) typed[e.target.id.slice(2)] = e.target.value; });
 function postOf(p) {
-  const c = came(p); return `<article class="post" id="p-${esc(p.id)}"><div class="who"><h3>${esc(p.name)}</h3>${p.mine ? `<button class="txt" data-a="unshare:${esc(p.mine)}">Stop sharing</button>` : ''}</div>${shots(p, `Bread by ${p.name}`)}<div class="told">${p.two ? '<p class="soft small">Two breads, each with</p>' : ''}${amounts(p)}${c || p.say ? `<p>${c ? `<b>${SHORT[c[0]]}</b>${p.say ? '<br>' : ''}` : ''}${p.say ? `<span class="lines">${esc(p.say)}</span>` : ''}</p>` : ''}</div>${chat(p, 'feed')}</article>`;
+  const c = came(p); return `<article class="post" id="p-${esc(p.id)}"><div class="who"><h3>${esc(p.name)}</h3>${!p.mine ? '' : RECS.some(r => r.post && r.id === p.mine) ? `<button class="txt" data-a="editpost:${esc(p.mine)}">Edit</button>` : `<button class="txt" data-a="unshare:${esc(p.mine)}">Stop sharing</button>`}</div>${p.flour == null ? `${p.say ? `<div class="told"><p class="lines">${esc(p.say)}</p></div>` : ''}${shots(p, `Photo by ${p.name}`)}` : `${shots(p, `Bread by ${p.name}`)}<div class="told">${p.two ? '<p class="soft small">Two breads, each with</p>' : ''}${amounts(p)}${c || p.say ? `<p>${c ? `<b>${SHORT[c[0]]}</b>${p.say ? '<br>' : ''}` : ''}${p.say ? `<span class="lines">${esc(p.say)}</span>` : ''}</p>` : ''}</div>`}${chat(p, 'feed')}</article>`;
 }
 // A recipe is a name, a link and notes. The first ones had ingredients, a method and photos instead: those are still shown
 const linkOf = s => { try { const t = String(s || '').trim(), u = new URL(/^[a-z][a-z\d+.-]*:/i.test(t) ? t : 'https://' + t); return /^https?:$/.test(u.protocol) && /\.[a-z\d-]{2,}$/i.test(u.hostname) && u.href.length <= 500 ? u : null; } catch { return null; } };
@@ -1241,14 +1241,16 @@ function community() {
   if (!SITE_APP) return `${head}<section><div class="in"><p>The community is on the Sunday Loaf website, where you bake with your own account.</p><a class="btn go" href="${SITE}" target="_blank" rel="noopener">Open the website</a></div></section>`;
   if (!who) return `${head}<section><div class="in"><p>Create an account to join. Others only see what you choose to share.</p><div class="ways"><button class="go" data-a="acc:up">Create account</button><button data-a="acc:in">Log in</button></div></div></section>`;
   listen(); const k = KIND(), L = FEED[k], wait = L === 'lost' ? 'Can’t reach the community right now. Reload the page to try again.' : !L ? (navigator.onLine ? 'Loading…' : 'You need a connection to see this the first time.') : '';
-  const tabs = `<div class="seg duo" role="group">${[['breads', 'Fresh breads'], ['recipes', 'Recipes']].map(([x, t]) => `<button data-a="comm:${x}" aria-pressed="${comm === x}">${t}</button>`).join('')}</div>`, more = Array.isArray(L) && L.length >= LIMIT[k] && LIMIT[k] < 200 ? '<button data-a="older">Show older</button>' : '';
+  const tabs = `<div class="seg duo" role="group">${[['breads', 'Posts'], ['recipes', 'Recipes']].map(([x, t]) => `<button data-a="comm:${x}" aria-pressed="${comm === x}">${t}</button>`).join('')}</div>`, more = Array.isArray(L) && L.length >= LIMIT[k] && LIMIT[k] < 200 ? '<button data-a="older">Show older</button>' : '';
   let body = ''; if (Array.isArray(L)) hear(k, L);
   if (k === 'feed') {
-    const b = BREADS.find(b => !b.shared && now() - b.t < 3 * DAY); let day = null;
-    body = (b ? `<div class="cue set"><div><b>Your bread from ${long(b.t)}</b></div><button data-a="share:${esc(b.id)}">Share</button></div>` : '')
-      + (wait ? `<p class="soft">${wait}</p>` : !L.length ? '<p class="soft">No breads yet. Yours can be the first.</p>' : L.map(p => { const d = dname(p.t), h = d === day ? '' : `<h2 class="day">${d}</h2>`; day = d; return h + postOf(p); }).join(''));
+    // Only the last bread is offered, and only until it is shared
+    const b = BREADS[0] && !BREADS[0].shared && now() - BREADS[0].t < 7 * DAY ? BREADS[0] : null, gone = RECS.filter(r => r.post && r.del && now() - r.del < KEEP); let day = null;
+    body = `<div class="cue new"><button class="mind" data-a="newpost"><span class="face" aria-hidden="true">${esc([...myName()][0].toUpperCase())}</span><span class="field">What’s on your mind?</span>${CAM}</button>${b ? `<div class="set"><div><b>Share your last bread?</b><br><span class="soft small">You baked it ${long(b.t)}</span></div><button data-a="share:${esc(b.id)}">Share</button></div>` : ''}</div>`
+      + (wait ? `<p class="soft">${wait}</p>` : !L.length ? '<p class="soft">No posts yet. Yours can be the first.</p>' : L.map(p => { const d = dname(p.t), h = d === day ? '' : `<h2 class="day">${d}</h2>`; day = d; return h + postOf(p); }).join(''))
+      + (gone.length ? `<details class="bin" data-k="postbin" ${opened.has('postbin') ? 'open' : ''}><summary>Deleted posts (${gone.length})</summary><p class="soft small">You can put a post back for 30 days.</p>${gone.map(r => `<div class="set"><div>${esc((r.say || 'Photo').slice(0, 60))}</div><button data-a="unpost:${esc(r.id)}">Put back</button></div>`).join('')}</details>` : '');
   } else {
-    getWritten(); wishMine(); const gone = RECS.filter(r => r.del && now() - r.del < KEEP);
+    getWritten(); wishMine(); const gone = RECS.filter(r => !r.post && r.del && now() - r.del < KEEP);
     body = '<button class="go" data-a="newrec">Share a recipe</button>' + (wait ? `<p class="soft">${wait}</p>` : !L.length ? '<p class="soft">No recipes yet. Pancakes, crackers, your best loaf: anything goes.</p>' : L.map(recOf).join(''))
       + (gone.length ? `<details class="bin" data-k="recbin" ${opened.has('recbin') ? 'open' : ''}><summary>Deleted recipes (${gone.length})</summary><p class="soft small">You can put a recipe back for 30 days.</p>${gone.map(r => `<div class="set"><div>${esc(r.title)}</div><button data-a="unrec:${esc(r.id)}">Put back</button></div>`).join('')}</details>` : '');
   }
@@ -1265,6 +1267,18 @@ function sendShare(f) {
   const d = draft, b = BREADS.find(x => x.id === d.id); if (!b) return closeDlg(); if (!photosOf(d).length) return $('err').textContent = 'Add a photo first.';
   const n = { ...b, say: f.say.trim(), ...Object.fromEntries(PH.filter(k => d[k] || b[k]).map(k => [k, d[k]])) }; closeDlg(); putBread(n); for (const k of PH) if (n[k] !== b[k]) picDrop(b[k]); shareBread(n);
 }
+// A post about anything: words, photos or both. Kept in the account too (recipes/<id> with post: 1), so it is never only in the community
+const PDRAFT = () => 'sl-post-' + who.uid, putPost = (r, old) => { RECS = RECS.filter(x => x.id !== r.id).concat(r); store.set('recipes/' + r.id, bare(r)); if (r.del) dropPost('feed', r.id, photosOf(r)); else inTurn(() => C.community.post('feed', r.id, { t: r.t, name: myName(), say: r.say || '' }, photosOf(r), photosOf(old).filter(p => !photosOf(r).includes(p)))); render(); };
+function postForm(r) {
+  const say = r ? r.say || '' : ls.get(PDRAFT()) || ''; draft = { kind: 'post', id: r?.id, photo: r?.photo || null, photo2: r?.photo2 || null };
+  show(`<form method="dialog" novalidate><h2 id="dlgt" tabindex="-1" autofocus>${r ? 'Edit your post' : 'New post'}</h2><textarea id="postsay" name="say" rows="4" maxlength="2000" placeholder="What’s on your mind?" aria-label="What’s on your mind?">${esc(say)}</textarea><div id="ph">${picBox(draft, 'dlg')}</div><p class="soft small">Everyone with an account can see this and your name, ${esc(myName())}.</p><p id="err" class="small" style="color:var(--red)" role="alert"></p><div class="btns"><button class="go" type="submit" value="ok">${r ? 'Save' : 'Post'}</button>${r ? `<button type="button" class="bad" data-a="delpost:${esc(r.id)}">Delete</button>` : ''}<button type="button" data-a="close">Cancel</button></div></form>`);
+  if (!r) $('postsay').focus({ preventScroll: true });
+}
+function sendPost(f) {
+  const d = draft, old = d.id && RECS.find(x => x.id === d.id), say = f.say.trim(); if (!say && !photosOf(d).length) return $('err').textContent = 'Write something or add a photo.';
+  const r = { ...(old || { id: rid(), t: now(), post: 1 }), say, ...Object.fromEntries(PH.filter(k => d[k] || old?.[k]).map(k => [k, d[k]])) }; if (!old) ls.del(PDRAFT()); closeDlg(); if (!old && comm !== 'breads') comm = 'breads'; putPost(r, old); for (const k of PH) if (old && r[k] !== old[k]) picDrop(old[k]); toast(old ? 'Changed' : 'Posted');
+}
+document.addEventListener('input', e => { if (draft?.kind === 'post' && !draft.id && e.target.id === 'postsay') ls.set(PDRAFT(), e.target.value); });
 // A recipe is kept in the account too, so it is never only in the community
 const DRAFT = () => 'sl-recipe-' + who.uid, putRec = (r, old) => { RECS = RECS.filter(x => x.id !== r.id).concat(r); store.set('recipes/' + r.id, bare(r)); if (r.del) dropPost('cookbook', r.id, photosOf(r)); else inTurn(() => C.community.post('cookbook', r.id, { t: r.t, name: myName(), title: r.title, link: r.link || '', notes: r.notes || '', ...(r.ing ? { ing: r.ing } : {}), ...(r.how ? { how: r.how } : {}) }, photosOf(r), photosOf(old).filter(p => !photosOf(r).includes(p)))); render(); };
 const notesOf = r => r.notes ?? [r.ing, r.how].filter(Boolean).join('\n\n');
@@ -1293,6 +1307,8 @@ function commDo(a, k, v) {
   else if (a === 'unsay') { const c = Object.values(SAYS).flat().find(c => c.id === k); if (c?.mine) { C.community.unsay(k); toast('Deleted', () => C.community.say(c.post, c.text, c.name, c.mine, c.t)); } else if (c) ask('Delete this comment?', `${esc(c.name)} wrote it on your post. It can’t be brought back.`, `<button type="button" class="go" data-a="unsayyes:${esc(k)}">Delete</button><button type="button" data-a="close">Cancel</button>`); }
   else if (a === 'unsayyes') { closeDlg(); C.community.unsay(k); toast('Deleted'); }
   else if (a === 'willshare') { saveB({ share: k === 'yes' }); }
+  else if (a === 'newpost') postForm(); else if (a === 'editpost') { if (r) postForm(r); }
+  else if (a === 'delpost') { closeDlg(); if (r) { putPost({ ...r, del: now() }, r); toast('Deleted', () => putPost(r)); } } else if (a === 'unpost') { if (r) { const { del, ...x } = r; putPost(x); toast('Your post is back'); } }
   else if (a === 'newrec') recForm(); else if (a === 'editrec') { if (r) recForm(r); }
   else if (a === 'delrec') { closeDlg(); if (r) { putRec({ ...r, del: now() }, r); toast('Deleted', () => putRec(r)); } } else if (a === 'unrec') { if (r) { const { del, ...x } = r; putRec(x); toast('Your recipe is shared again'); } }
   else return false; return true;
@@ -1450,7 +1466,7 @@ function acc(a, k) {
 
 // ---------- a new version comes by itself, on the website. stamp.sh writes BUILD here and in index.html at every commit.
 // The page is only reloaded when nothing can be lost: no timer that this page must ring, nothing half written, open or unsaved
-const BUILD = 'a18d8d81ea01', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
+const BUILD = 'fab3a383cfad', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
 for (const t of ['pointerdown', 'keydown', 'input']) document.addEventListener(t, () => touched = now(), true);
 document.addEventListener('click', e => { if (e.target.type === 'file') touched = now() + 3 * 60e3; }, true); // the camera hides the page: coming back with a photo is not a quiet moment
 const calm = back => ready && !gate && (EV.length || who) && !running().some(x => !x.q) && !alarm && !trial && !$('dlg').open && !sheet && !reacts && !press && !pend && !still && !leaving && !queued && !$('toast').innerHTML && !(who && !synced)

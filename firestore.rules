@@ -35,6 +35,8 @@ service cloud.firestore {
       allow get: if known();
       allow list: if known() && request.query.limit <= 200;
       allow delete: if owner(id);
+      // a post about anything: words, photos or both
+      allow create, update: if owner(id) && request.resource.data.keys().hasOnly(['t', 'name', 'photos', 'say']) && base() && words('say', 2000) && (request.resource.data.say.size() > 0 || request.resource.data.photos.size() > 0);
       allow create, update: if owner(id) && request.resource.data.keys().hasOnly(['t', 'name', 'photos', 'flour', 'water', 'starter', 'salt', 'whole', 'more', 'two', 'res', 'say']) && maybe('more', 600) && base() && request.resource.data.photos.size() > 0
         && grams('flour') && grams('water') && grams('starter') && grams('salt') && request.resource.data.get('whole', 0) is number && request.resource.data.get('whole', 0) >= 0 && request.resource.data.get('whole', 0) <= 5000 && request.resource.data.two is bool && words('res', 20) && words('say', 600);
     }
