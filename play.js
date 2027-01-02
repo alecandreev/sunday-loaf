@@ -42,7 +42,7 @@ if (typeof navigator.standalone === 'boolean' && top === self) {
 // Tap: it wobbles. Three taps: the starter collapses, then grows back. Hold and shake for two seconds: it boils over.
 // A copy of the jar does the acting on a layer above the page, so render() can redraw the real one underneath in peace.
 // Everything in and on the jar is drawn picture by picture (art/jar0-15.webp) with hard cuts, like the folds in bake.js.
-{
+(() => { // closed around itself, so its names never meet those in app/
 const HOLD = .18, SHAKE = 2, DOWN = 2.5, GROW = 2, MESS = 3, FADE = .8, INK = '#6b4a22', NS = 'http://www.w3.org/2000/svg';
 const real = () => document.querySelector('#app .jar'), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), mixv = (a, b, t) => a + (b - a) * t;
 const ease = t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2, rnd = (a, b) => a + Math.random() * (b - a);
@@ -214,4 +214,4 @@ const lift = e => {
 addEventListener('resize', () => { if (g?.mess && g.cw !== document.documentElement.clientWidth) clearMess(); });
 document.addEventListener('pointerup', lift); document.addEventListener('pointercancel', lift);
 window.jarPlay = { arm: () => arm(), tick: dt => g && tick(dt), get state() { return g; }, get finger() { return finger; } };
-}
+})();

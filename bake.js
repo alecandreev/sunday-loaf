@@ -3,7 +3,7 @@
 // faded or bent into another, and dust and steam are painted too. A small squash, lean or hop ties the pictures together.
 // It never touches the plan or the saved data. app.js writes <div class="art" data-k="art" data-own="scene|slot|step">;
 // everything inside is made here, and render() leaves it alone as long as data-own is the same.
-{
+(() => { // closed around itself, so its names never meet those in app/
 const HOLD = 200, SLIP = 14, TAP = 650; // ms before a press counts as holding, px a finger may slip and ms it may take and still be a tap
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), n1 = v => v.toFixed(1), mixv = (a, b, t) => a + (b - a) * t, soft = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 // Drawn sets: how far the picture reaches left, right, up and down from the point it stands on, and its size in the 320 x 300 scene
@@ -178,4 +178,4 @@ function scene(s, b) {
 window.bakeArt = { arm, tick: dt => A && tick(dt), get state() { return A; }, get finger() { return finger; },
   html: (s, b, slot, p) => { const [k, a] = s ? scene(s, b) : ['loaf', '']; return `<div class="art" data-k="art" data-own="${k}|${slot || ''}|${s?.id || ''}|${a}" data-p="${(p || 0).toFixed(3)}"></div>`; },
   cold: (s, b, slot) => `<div class="art" data-k="art" data-own="cold|${slot}|paused|${b.done?.shape ? b.tin ? 'tin' : 'basket' : 'bowl'}" data-p="0"></div>` };
-}
+})();
