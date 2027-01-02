@@ -106,7 +106,9 @@
       }
       return best.q;
     };
-    return { hy, peak: pk, feedOf, fit, forDough, pickRatio: pick };
+    // For many breads the small feed before has to be bigger too: one feed can only make about ten times what is in the jar
+    const enoughOn = need => need > 300 ? Math.ceil((need + 30) / (1 + (1 + hy) * 3)) : 0;
+    return { hy, peak: pk, feedOf, fit, forDough, pickRatio: pick, enoughOn };
   };
 
   // The Sourdough Journey: dough temperature -> rise at which to stop, and hours to get there with 20% starter. 19-23 °C from its measured timetables
@@ -283,7 +285,7 @@
 
   // On the counter with a new dough every day: use some in the morning, feed the rest in the evening.
   function daily(st, s, now) {
-    const { hy, peak, pickRatio, feedOf, fit, forDough } = kit(s), jar = ledger(st.jar), have = jar.have;
+    const { hy, peak, pickRatio, feedOf, fit, forDough, enoughOn } = kit(s), jar = ledger(st.jar), have = jar.have;
     const T = jarAt(s, now), Tc = jarFor(s, now, st.feed), cap = T >= 22 ? 5 : 4, steps = [];
     const eve = isEve(s), tm = times(s, T), mixH = tm.mix, feedH = tm.feed;
     const start = now >= at(now, 4) ? at(now, 4) : at(now, 4, -1), M0 = at(start, mixH), M = mixOf(s, M0), late = eve ? eveLate(M) : M + 8 * H;
@@ -321,11 +323,11 @@
       if (h0 != null && !enoughFor(fit(feedOf(200, 5), 0, h0).total, needAt(mixAt))) { push('feed', now, fit(feedOf(10, 5), 0, h0)); last = now; m0 = at(m0, mixH, 1); mixAt = mixOf(s, m0); }
       const buildAt = feedAt(s, m0, tm);
       // Days without baking: one small feed each evening
-      for (let e = at(start, feedH); e < buildAt - 6 * H; e = at(e, feedH, 1)) if ((last == null || last < e - 5 * H) && !(eve && now > buildAt - 6 * H)) push('feed', e, fit(feedOf(10, pickRatio(24, T, cap)), 0, have()));
+      for (let e = at(start, feedH); e < buildAt - 6 * H; e = at(e, feedH, 1)) if ((last == null || last < e - 5 * H) && !(eve && now > buildAt - 6 * H)) push('feed', e, fit(feedOf(10, pickRatio(24, T, cap)), enoughOn(needAt(mixAt)), have()));
       // A day without a dough: the starter fed for it would stand hungry until the evening, and a hungry one is slow after its next feed. So it gets a small feed in between
       if (last != null && !steps.length && !st.usedSince && !st.feed?.guess && buildAt - last > 2.2 * peak(ratio, Tc) * H && !early(st, last, mixAt, needAt(mixAt), peak(ratio, Tc))) {
         const lo = last + 1.1 * peak(ratio, Tc) * H, hi = buildAt - peak(1, T) * H, t = Math.max(now, Math.min(hi, Math.max(lo, at(now, eve ? 8 : mixH))));
-        if (t <= hi + .5 * H) push('feed', t, { ...fit(feedOf(10, pickRatio((buildAt - t) / H, T, cap)), 0, have()), between: true });
+        if (t <= hi + .5 * H) push('feed', t, { ...fit(feedOf(10, pickRatio((buildAt - t) / H, T, cap)), enoughOn(needAt(mixAt)), have()), between: true });
       }
       if (last != null && !st.usedSince && (last >= buildAt - (onceFor(s, m0)?.feed ? 1.5 : 5) * H || early(st, last, mixAt, needAt(mixAt), peak(ratio, Tc)))) { mixT = Math.max(mixAt, last + UP * peak(ratio, Tc) * H); if (st.jar != null && !enoughFor(st.jar, needAt(mixAt))) out.short = st.jar; }
       else mixT = Math.max(mixAt, evening(mixAt, buildAt));
@@ -374,7 +376,7 @@
     delete p.miss; if (st.wake) p.wake = st.wake; if (s.one) p.one = true; return p;
   }
   function planFor(st, s, now, from) {
-    const { hy, peak, pickRatio, feedOf, fit, forDough } = kit(s), jar = ledger(st.jar), have = jar.have, fh = s.feed;
+    const { hy, peak, pickRatio, feedOf, fit, forDough, enoughOn } = kit(s), jar = ledger(st.jar), have = jar.have, fh = s.feed;
     // The next usual feeding time, at least 5 hours away
     const nextSlot = t => { let x = at(t, fh); while (x <= t + 5 * H) x = at(x, fh, 1); return x - t < 14 * H && at(x, 0) === at(t, 0) ? Math.min(at(x, fh, 1), t + 28 * H) : x; }; // never two small feeds on one day
     const day = target(s, st, now, from), T = jarAt(s, now), Tc = jarFor(s, now, st.feed);
@@ -410,7 +412,7 @@
     }
     if (!cur) {
       if (st.loc === 'fridge' && outAt - lastT > 14 * DAY) outAt = at(outAt, fh, -1);
-      const f = fit(T >= 22 ? feedOf(15, 2) : feedOf(25, 1), 0, have());
+      const f = fit(T >= 22 ? feedOf(15, 2) : feedOf(25, 1), enoughOn(need), have());
       const t = push('out', outAt, { ...f, weeks: (Math.max(now, outAt) - lastT) / DAY / 7 });
       cur = { t, r: f.r, cold: true, known: true };
       if (mixAt - t < 30 * H) out.late = true;
@@ -435,7 +437,7 @@
       const t = Math.max(due, now);
       const nextM = nextSlot(t), nextIsBuild = nextM > buildAt - gap;
       const r = pickRatio(((nextIsBuild ? buildAt : nextM) - t) / H, T, cap);
-      const f = fit(feedOf(nextIsBuild ? 15 : 10, r), 0, have());
+      const f = fit(feedOf(nextIsBuild ? 15 : 10, r), enoughOn(need), have());
       push('feed', due, { ...f, gap: (now - lastT) / H });
       cur = { t, r: f.r, known: true };
     }
