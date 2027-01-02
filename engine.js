@@ -246,19 +246,21 @@
 
   function derive(events, now) {
     const ev = events.filter(e => e.t <= now + 60e3).sort((a, b) => a.t - b.t);
-    let loc = null, feed = null, used = null, fridgeAt = null;
+    let loc = null, feed = null, used = null, fridgeAt = null, wake = null; // wake: out after a long rest in the fridge, `t` its first feed, `n` feeds so far
+    const nap2 = (from, t) => { if (!wake && from && t - from > 2 * DAY) wake = { rest: (t - from) / DAY, out: t, t: null, n: 0 }; };
     for (const e of ev) {
       if (e.kind === 'start') { feed = e; loc = e.loc; fridgeAt = e.loc === 'fridge' ? e.t : null; } // where things stood when the app was set up
-      if (e.kind === 'feed') { feed = e; loc = 'counter'; }
-      if (e.kind === 'in') { loc = 'fridge'; fridgeAt = e.t; }
-      if (e.kind === 'out') loc = 'counter';
-      if (e.kind === 'used') used = e;
+      if (e.kind === 'feed') { if (loc === 'fridge') nap2(fridgeAt, e.t); feed = e; loc = 'counter'; if (wake) { wake.t ??= e.t; if (++wake.n >= (wake.rest > 14 ? 4 : 3)) wake = null; } }
+      if (e.kind === 'in') { if (loc !== 'fridge') fridgeAt = wake && wake.n < 2 ? fridgeAt : e.t; loc = 'fridge'; wake = null; }
+      if (e.kind === 'out') { if (loc === 'fridge') nap2(fridgeAt, e.t); loc = 'counter'; }
+      if (e.kind === 'used') { used = e; wake = null; }
     }
     let jar = null;
     const had = !feed ? null : feed.kind === 'start' ? feed.g : feed.flour != null && feed.water != null && feed.kept != null ? feed.kept + feed.flour + feed.water : null;
     const out = feed ? ev.filter(e => e.kind === 'used' && e.t >= feed.t).reduce((a, e) => a + (e.g || 0), 0) : 0;
     if (had != null) jar = out ? afterDough(had, out) : had;
-    return { loc, feed, used, fridgeAt, jar: jar == null ? null : Math.max(0, jar), usedSince: !!(used && (!feed || used.t > feed.t)) };
+    if (wake && (loc !== 'counter' || now - (wake.t ?? wake.out) > 5 * DAY)) wake = null;
+    return { loc, feed, used, fridgeAt, wake, jar: jar == null ? null : Math.max(0, jar), usedSince: !!(used && (!feed || used.t > feed.t)) };
   }
 
   // Starter already logged as used shortly before a bake was started: the same dough, so it must not count twice
@@ -275,7 +277,7 @@
     if (s.bakeDate) { const d = fromYmd(s.bakeDate); if (open(d)) return d; }
     let d = nextDay(now, days); while (!open(d) || (s.bakeDate && d < fromYmd(s.bakeDate) && fromYmd(s.bakeDate) - now > 0)) d = nextDay(at(d, 0, 1), days);
     // Asleep in the fridge: rather a bake day soon after than one it can't be ready for
-    if (st.loc === 'fridge' && days.length > 1) for (let x = d, i = 0; i < 4 && x - d <= 3.5 * DAY; i++, x = nextDay(at(x, 0, 1), days)) if (x >= from && at(x, s.feed, s.all ? -2 : -3) >= now - 12 * H) return x;
+    if (st.loc === 'fridge' && days.length > 1) for (let x = d, i = 0; i < 4 && x - d <= 3.5 * DAY; i++, x = nextDay(at(x, 0, 1), days)) if (x >= from && at(x, s.feed, -3) >= now - 12 * H) return x;
     return d;
   }
 
@@ -339,7 +341,16 @@
   // Fed earlier than planned, but enough and not too long ago: that was the feed for the dough
   const early = (st, last, mixAt, need, pk) => st.feed?.kind === 'feed' && st.jar != null && enoughFor(st.jar, need) && mixAt - last <= LAST * pk * H;
 
+  // Baking every day, but the starter rests in the fridge: one bread is asked for (settings.back = its date, `picked` when it was asked). Until the
+  // jar is back in the fridge after that dough it is planned like a weekly bread on that day, so it is woken up first and put back afterwards
+  function wanted(events, s, now) {
+    if (!s.back || bakeDays(s).length < 7 || now >= at(fromYmd(s.back), 0, 1)) return s;
+    const u = Math.max(0, ...events.filter(e => e.kind === 'used' && e.t <= now && e.t > s.picked).map(e => e.t));
+    if (u && events.some(e => e.kind === 'in' && e.t > u && e.t <= now)) return s;
+    return { ...s, days: [new Date(fromYmd(s.back)).getDay()], stay: 'fridge', one: true };
+  }
   function plan(events, s, now) {
+    s = wanted(events, s, now);
     if (!sameDay(s)) return inOrder(planDay(events, s, now));
     // The plan counts on bread the day after the dough. For bread the same day it is given the day after each bread day, and the answer moved back
     const p = planDay(events, { ...s, days: bakeDays(s).map(d => (d + 1) % 7), bakeDate: s.bakeDate ? ymd(at(fromYmd(s.bakeDate), 0, 1)) : null }, now);
@@ -353,13 +364,14 @@
   }
   function planDay(events, s, now) {
     const st = derive(events, now); s = tidy(s);
-    if (isDaily(st, s)) return daily(st, s, now);
+    if (isDaily(st, s) && !st.wake) return daily(st, s, now);
     // A bread day the starter can't be ready for is passed over for the next one
-    let p, from = 0;
+    // Just out of the fridge: three feeds before the first dough, four after more than two weeks. A bread day the baker picked is kept, then the plan says it is late
+    let p, from = s.all && st.wake && !s.bakeDate ? at(st.wake.t ?? now, 0, st.wake.rest > 14 ? 4 : 3) : 0;
     for (let i = 0; i < 8; i++) { p = planFor(st, s, now, from); if (!p.miss) break; from = at(p.day, 0, 1); }
     // Baking every day needs the starter on the counter, so in the fridge it is on pause until it comes out, or a bread day is picked after it went in (`picked`)
     if (s.all && st.loc === 'fridge' && !(s.bakeDate && fromYmd(s.bakeDate) >= at(now, 0) && s.picked > Math.max(0, ...events.filter(e => e.kind === 'in' && e.t <= now).map(e => e.t)))) p.paused = true;
-    delete p.miss; return p;
+    delete p.miss; if (st.wake) p.wake = st.wake; if (s.one) p.one = true; return p;
   }
   function planFor(st, s, now, from) {
     const { hy, peak, pickRatio, feedOf, fit, forDough } = kit(s), jar = ledger(st.jar), have = jar.have, fh = s.feed;
@@ -371,7 +383,7 @@
     const steps = [], out = { st, day, T, Tc, K: kitchen(s, now), need, m0, mixAt, steps, late: false, daily: false };
     if (!st.loc) return out;
 
-    let outAt = at(day, fh, s.all ? -2 : -3);
+    let outAt = at(day, fh, -3);
     const lastT = st.feed ? st.feed.t : st.fridgeAt || now;
     const cap = T >= 22 ? 5 : 4;
     const settle = T >= 22 ? 1.5 : 2.5;
