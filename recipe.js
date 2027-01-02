@@ -3,6 +3,8 @@
 (function (root) {
   const g = n => n + ' g', span = h => (h = Math.abs(h), h === .5 ? 'half an hour' : h === 1 ? 'an hour' : h + ' hours');
   function steps(b, a, E) {
+    // Only a list, for pizza and the like: weigh it, make it the baker's own way, and say how it went
+    if (b.other) { const how = (b.mine?.how || '').split(/\n+/).map(x => x.trim()).filter(Boolean), safe = x => x.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); return [{ id: 'weigh', title: 'Weigh the ingredients', amounts: true, do: [] }, ...(how.length ? [{ id: 'make', title: 'Make it', do: how.map(safe) }] : []), { id: 'result', title: 'How did it turn out?', result: true, do: [] }]; }
     const N = b.loaves, two = N > 1, lots = N > 2, big = N === 2 || lots && a.flour > 600, W = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'], word = W[N] || N, warm = b.spot === 'warm', T = b.dough;
     // Something one can see in the glass, always counted from the one mark: where the sample started
     const X0 = E.extras({ flour: a.flour, whole: a.whole, more: a.more }).p, high = (r => [['a third higher than', '3 cm becomes 4 cm'], ['1½ times as high as', '2 cm becomes 3 cm'], ['almost double the height of', '4 cm becomes 7 cm'], ['double the height of', '2 cm becomes 4 cm']][r < 38 ? 0 : r < 63 ? 1 : r < 88 ? 2 : 3])(E.rise(T) * (X0.rye >= 35 || X0.whole >= 60 ? .65 : 1)).join(' your mark. ');
