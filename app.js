@@ -986,8 +986,8 @@ document.addEventListener('click', e => {
   if (a === 'see') seePic(k);
   // Named after the bake, not at random: finished on two phones it is still one bread, and its starter is only logged once
   if (a === 'finish') {
-    clearTimeout(typing); const r = Recipe.RESULTS.find(r => r[0] === BK.res), said = ($('say-' + slot)?.value ?? BK.say ?? '').trim(), { timers, phone, i, on, logged, touched, hold: _h, saw: _w, nt, jr, sp, set, share, ww, ...all } = BK, id = 'b' + BK.t.toString(36);
-    const bread = JSON.parse(JSON.stringify({ ...all, t: now(), started: BK.t, res: BK.res || null, adj: BK.adj || 0, shift: E.shift(BK.dough, BK.a.pct, BK.adj, BK.a.k), wet: BK.recipe?.wet ?? S.wet ?? 0, flour: S.flour, ...(S.protein ? { protein: S.protein } : {}), say: said, next: (({ flour, water }) => ({ flour, water }))(nextA()) })); store.set('bakes/' + id, bread); if (share && who && photosOf(bread).length) shareBread({ id, ...bread }); if (r?.[2]) saveS({ adj: bend(r) }); endBK(); toast(said && cloud ? 'Enjoy the bread. A note will be ready for the next one' : 'Enjoy the bread'); go('starter'); }
+    clearTimeout(typing); const r = Recipe.RESULTS.find(r => r[0] === BK.res), said = ($('say-' + slot)?.value ?? BK.say ?? '').trim(), { timers, phone, i, on, logged, touched, hold: _h, saw: _w, rid, nt, jr, sp, set, share, ww, ...all } = BK, id = 'b' + BK.t.toString(36);
+    const bread = JSON.parse(JSON.stringify({ ...all, t: now(), started: BK.t, res: BK.res || null, adj: BK.adj || 0, shift: E.shift(BK.dough, BK.a.pct, BK.adj, BK.a.k), wet: BK.recipe?.wet ?? S.wet ?? 0, flour: S.flour, ...(S.protein ? { protein: S.protein } : {}), say: said, next: (({ flour, water }) => ({ flour, water }))(nextA(madeOf() || null)) })); store.set('bakes/' + id, bread); if (share && who && photosOf(bread).length) shareBread({ id, ...bread }); if (r?.[2]) saveS({ adj: bend(r) }); endBK(); toast(said && cloud ? 'Enjoy the bread. A note will be ready for the next one' : 'Enjoy the bread'); go('starter'); }
 });
 // Earliest time the dough can have gone into the fridge: after the last thing done to it
 const D0 = () => Math.max(BK.mixAt || 0, ...Object.values(BK.done || {}), ...(BK.colds || []).map(c => c.end));
@@ -1046,17 +1046,20 @@ function usedBox() {
   return `<section class="part"><div class="in"><div class="adj"><div><h3>Adjustments</h3><p class="soft small">Dough too stiff or too wet? Set what you ended up using.</p></div>${row('uw', 'Water', 'water') + row('uf', BK.a.whole || sumMore(BK.a.more) ? 'Flour, all kinds' : 'Flour', 'flour')}</div></div></section>`;
 }
 // The next recipe, per bread, in plain grams. Kept as settings.fl and settings.wet, so it goes the same way as what was used
-const NEXT = { flour: [200, 800], water: [100, 700] }, nextA = () => E.amounts({ ...conf(), loaves: 1 });
-function setNext(k, g) { const r = RX(); if (r) { const m = sumMore(r.more), F = k === 'flour' ? Math.max(g, m) : g; return putDough({ ...r, [k]: F, ...(k === 'flour' ? { whole: Math.min(F - m, r.whole || 0) } : {}) }); } const n = nextA(), F = k === 'flour' ? g : n.flour, W = k === 'water' ? g : n.water, fl = F - 400; saveS({ fl, wet: W - E.amounts({ ...conf(), loaves: 1, fl, wet: 0 }).water }); }
+// The recipe this bread was made from, as it is saved now: null = the standard one, undefined = one of the baker's own that is no longer there.
+// The last step is only about that one, never about the recipe chosen for the next bread. Breads begun before `rid` was kept are found by their name
+const NEXT = { flour: [200, 800], water: [100, 700] }, nextA = (r = RX()) => E.amounts({ ...conf(r), loaves: 1 });
+const madeOf = () => { if (!BK.mine) return null; const L = BK.rid ? DOUGHS.filter(r => r.id === BK.rid) : DOUGHS.filter(r => r.title === BK.mine.title); return L.length === 1 ? L[0] : undefined; };
+function setNext(k, g, r) { if (r) { const m = sumMore(r.more), F = k === 'flour' ? Math.max(g, m) : g; return putDough({ ...r, [k]: F, ...(k === 'flour' ? { whole: Math.min(F - m, r.whole || 0) } : {}) }); } const n = nextA(null), F = k === 'flour' ? g : n.flour, W = k === 'water' ? g : n.water, fl = F - 400; saveS({ fl, wet: W - E.amounts({ ...conf(null), loaves: 1, fl, wet: 0 }).water }); }
 function typedNext(el) {
-  const k = el.id.slice(3), [lo, hi] = NEXT[k], g = Math.round(parseFloat(el.value.replace(',', '.'))), was = nextA()[k];
+  const k = el.id.slice(3), [lo, hi] = NEXT[k], g = Math.round(parseFloat(el.value.replace(',', '.'))), rec = madeOf(); if (rec === undefined) return; const was = nextA(rec)[k];
   if (g === was) return void (el.value = was);
   if (!(g >= lo && g <= hi)) { el.value = was; if (!isNaN(g)) toast(`${k === 'flour' ? 'Flour' : 'Water'} can be ${lo} to ${hi} g per bread`); return; }
-  setNext(k, g);
+  setNext(k, g, rec);
 }
 function nextBox() {
-  const n = nextA(), two = breads() === 2 || S.loaves === 2, m = breads(), f = (k, t) => `<label>${t}${two ? ' per bread' : ''} (g)<input id="nx-${k}" type="number" inputmode="numeric" min="${NEXT[k][0]}" max="${NEXT[k][1]}" value="${n[k]}"></label>`;
-  return `<section class="part"><div class="in"><div class="adj"><div><h3>${RX() ? `Next recipe: ${esc(RX().title)}` : 'Next recipe'}</h3><p class="soft small">Want to try something else? Type the flour and water for your next bread.${n.whole ? ` The flour includes ${n.whole} g whole wheat.` : ''}</p></div><div class="two">${f('flour', 'Flour')}${f('water', 'Water')}</div><p class="soft small">This bread had ${Math.round(BK.a.flour / m)} g flour and ${Math.round(BK.a.water / m)} g water${two ? ' per bread' : ''}.</p></div></div></section>`;
+  const r = madeOf(); if (r === undefined) return ''; const n = nextA(r), m = breads(), F = Math.round(BK.a.flour / m), W = Math.round(BK.a.water / m), two = m === 2 || S.loaves === 2, f = (k, t) => `<label>${t}${two ? ' per bread' : ''} (g)<input id="nx-${k}" type="number" inputmode="numeric" min="${NEXT[k][0]}" max="${NEXT[k][1]}" value="${n[k]}"></label>`;
+  return `<section class="part"><div class="in"><div class="adj"><div><h3>Saved in ${r ? esc(r.title) : 'Standard recipe'}</h3><p class="soft small">${F === n.flour && W === n.water ? 'The same as in this bread.' : `This bread had ${F} g flour and ${W} g water${two ? ' per bread' : ''}.`} Want it different next time? Change it here.${n.whole ? ` The flour includes ${n.whole} g whole wheat.` : ''}</p></div><div class="two">${f('flour', 'Flour')}${f('water', 'Water')}</div></div></div></section>`;
 }
 document.addEventListener('change', e => { if (e.target.id?.startsWith('nx-')) typedNext(e.target); });
 document.addEventListener('change', e => {
@@ -1068,7 +1071,7 @@ document.addEventListener('change', e => {
 document.addEventListener('click', e => { const f = document.activeElement; if (/^(nx-|protein$)/.test(f?.id || '') && e.target !== f) f.blur(); }, true);
 function resize(loaves, per) { saveB({ loaves, touched: true, a: E.amounts({ ...conf(BK.mine || null), ww: BK.ww || 0, ...(BK.dough0 != null ? { aim: BK.dough0 } : {}), ...(fresh() ? BK.set : {}), loaves, starter: per }), recipe: null }); if (!BK.mine && per !== stdLoaf() && !fresh()) saveS({ starter: per }); if (BK.logged) relog(); }
 const endBK = () => { const k = slot; BKS[k] = null; picked = false; sel(); store.set('state/' + k, { on: false }); };
-function begin() { const f = freeSlot(), r = RX(); if (!f) return toast('Bake or end another bread first'); if (S.rec && !r && !recsIn) return toast('One moment, your recipe is loading'); pick(f); const c = conf(), was = prior(), w = was && was.g / c.loaves; if (w >= (c.eve ? 20 : 40) && w <= 160) c.starter = w; saveB({ on: true, nt: 1, jr: 1, sp: 1, t: now(), i: 0, done: {}, timers: {}, loaves: S.loaves, spot: spot(), eve: c.eve, mode: S.mode || 'night', adj: S.adj || 0, dough: spot() === 'warm' ? 24 : c.kitchenT, dough0: spot() === 'warm' ? 24 : c.kitchenT, room: c.kitchenT, temps: [], a: E.amounts(c), ...(r ? { mine: { title: r.title, flour: r.flour, whole: r.whole || 0, water: r.water, starter: r.starter, salt: r.salt, ...(r.more ? { more: r.more } : {}) } } : S.ww ? { ww: S.ww } : {}), res: null, logged: false, touched: false, extra: [], colds: [], cold: null, tin: false, over: false }); if (!r && fresh()) { saveB({ set: { wet: S.wet || 0, fl: S.fl || 0 } }); saveS(FRESH); } }
+function begin() { const f = freeSlot(), r = RX(); if (!f) return toast('Bake or end another bread first'); if (S.rec && !r && !recsIn) return toast('One moment, your recipe is loading'); pick(f); const c = conf(), was = prior(), w = was && was.g / c.loaves; if (w >= (c.eve ? 20 : 40) && w <= 160) c.starter = w; saveB({ on: true, nt: 1, jr: 1, sp: 1, t: now(), i: 0, done: {}, timers: {}, loaves: S.loaves, spot: spot(), eve: c.eve, mode: S.mode || 'night', adj: S.adj || 0, dough: spot() === 'warm' ? 24 : c.kitchenT, dough0: spot() === 'warm' ? 24 : c.kitchenT, room: c.kitchenT, temps: [], a: E.amounts(c), ...(r ? { rid: r.id, mine: { title: r.title, flour: r.flour, whole: r.whole || 0, water: r.water, starter: r.starter, salt: r.salt, ...(r.more ? { more: r.more } : {}) } } : S.ww ? { ww: S.ww } : {}), res: null, logged: false, touched: false, extra: [], colds: [], cold: null, tin: false, over: false }); if (!r && fresh()) { saveB({ set: { wet: S.wet || 0, fl: S.fl || 0 } }); saveS(FRESH); } }
 document.addEventListener('change', e => { if (e.target.id === 'bake' && e.target.value) { const v = e.target.value; e.target.blur(); if (v >= E.ymd(now())) saveS({ bakeDate: v, picked: now() }); render(); } });
 document.addEventListener('focusout', e => { if (e.target.id === 'bake') setTimeout(render, 0); });
 $('tab-starter').onclick = () => go('starter'); $('tab-recipe').onclick = () => go('recipe'); $('tab-community').onclick = () => go('community');
@@ -1428,7 +1431,7 @@ function acc(a, k) {
 
 // ---------- a new version comes by itself, on the website. stamp.sh writes BUILD here and in index.html at every commit.
 // The page is only reloaded when nothing can be lost: no timer that this page must ring, nothing half written, open or unsaved
-const BUILD = '18c702b80f79', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
+const BUILD = '434653d23aa2', FILES = ['engine.js', 'recipe.js', 'play.js', 'bake.js', 'app.js', 'merge.js', 'account.js']; let touched = now(), looked = 0, want = '', asking = false;
 for (const t of ['pointerdown', 'keydown', 'input']) document.addEventListener(t, () => touched = now(), true);
 document.addEventListener('click', e => { if (e.target.type === 'file') touched = now() + 3 * 60e3; }, true); // the camera hides the page: coming back with a photo is not a quiet moment
 const calm = back => ready && !gate && (EV.length || who) && !running().some(x => !x.q) && !alarm && !trial && !$('dlg').open && !sheet && !reacts && !press && !pend && !still && !leaving && !queued && !$('toast').innerHTML && !(who && !synced)
